@@ -1,7 +1,7 @@
 import { BY_ID, isGoodTeam, type Team } from './characters'
 
 export type Alignment = 'good' | 'evil'
-export type Phase = 'lobby' | 'night' | 'day' | 'ended'
+type Phase = 'lobby' | 'night' | 'day' | 'ended'
 
 export interface Reminder {
   id: string
@@ -27,7 +27,7 @@ export interface Seat {
   reminders: Reminder[]
 }
 
-export interface Message {
+interface Message {
   id: string
   to: string
   at: string
@@ -65,7 +65,7 @@ export interface Prompt {
 
 export type PromptSpec = Omit<Prompt, 'id' | 'origin' | 'at' | 'night' | 'status' | 'response' | 'createdAt'>
 
-export interface LedgerEntry {
+interface LedgerEntry {
   id: string
   at: string
   night: number
@@ -79,9 +79,9 @@ export interface LedgerEntry {
   createdAt: number
 }
 
-export type LedgerInput = Pick<LedgerEntry, 'seatId' | 'characterId' | 'kind' | 'text' | 'choice' | 'isTrue' | 'unreliable'>
+type LedgerInput = Pick<LedgerEntry, 'seatId' | 'characterId' | 'kind' | 'text' | 'choice' | 'isTrue' | 'unreliable'>
 
-export interface Nomination {
+interface Nomination {
   id: string
   day: number
   nominatorId: string
@@ -169,7 +169,7 @@ export const newToken = () => randomHex(16)
 
 export const teamOf = (characterId: string | null): Team | null => (characterId ? BY_ID[characterId]?.team ?? null : null)
 export const isTraveller = (seat: Seat) => teamOf(seat.characterId) === 'traveller'
-export const nonTravellerCount = (seats: Seat[]) => seats.filter((s) => !isTraveller(s)).length
+const nonTravellerCount = (seats: Seat[]) => seats.filter((s) => !isTraveller(s)).length
 
 export const hasEvilStartingInfo = (state: Pick<GameState, 'seats' | 'fabledIds'>) =>
   nonTravellerCount(state.seats) >= 7 || state.fabledIds.includes('toymaker')
@@ -182,19 +182,19 @@ export function newGame(code: string): GameState {
   }
 }
 
-export function newSeat(name: string): Seat {
+function newSeat(name: string): Seat {
   return {
     id: newId(), name: name.trim().slice(0, 24) || 'Player', token: newToken(), claimToken: newToken(), hasDevice: false, characterId: null, shownCharacterId: null,
     alignment: 'good', shownAlignment: 'good', isDead: false, hasGhostVote: true, diesAtDawn: false, reminders: [],
   }
 }
 
-export const timeLabel = (state: GameState) =>
+const timeLabel = (state: GameState) =>
   state.phase === 'night' ? `Night ${state.nightNumber}` : state.phase === 'day' ? `Day ${state.dayNumber}` : state.phase === 'ended' ? 'Game over' : 'Setup'
 
 export const defaultAlignment = (characterId: string): Alignment => (isGoodTeam(BY_ID[characterId]?.team ?? 'townsfolk') ? 'good' : 'evil')
 
-export function voteWeight(seat: Seat) {
+function voteWeight(seat: Seat) {
   if (seat.reminders.some((r) => r.text === 'Negative vote')) return -1
   if (seat.reminders.some((r) => r.text === '3 votes')) return 3
   return 1

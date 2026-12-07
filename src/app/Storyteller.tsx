@@ -884,8 +884,7 @@ function RequestCard({ state, prompt, send, onShow }: { state: GameState; prompt
           {seat.reminders.some((r) => r.text === 'No ability' && r.sourceId === 'artist') && <p className="warn small">{seat.name} has already used the Artist ability.</p>}
           {reason && <p className="muted small">{seat.name} believes they are the Artist, so answer anyway. The answer can be wrong; mark it True or False for the ledger.</p>}
           <div className="row wrap">
-            <button type="button" className={`chip ${isReplyTrue ? 'is-on' : ''}`} onClick={() => setIsReplyTrue(true)}>True</button>
-            <button type="button" className={`chip ${!isReplyTrue ? 'is-on' : ''}`} onClick={() => setIsReplyTrue(false)}>False</button>
+            <TruthChips isTrue={isReplyTrue} onChange={setIsReplyTrue} />
             <button type="button" className="primary" onClick={() => answerArtist('Yes')}>Show: Yes</button>
             <button type="button" className="primary" onClick={() => answerArtist('No')}>Show: No</button>
           </div>
@@ -899,8 +898,7 @@ function RequestCard({ state, prompt, send, onShow }: { state: GameState; prompt
       <textarea rows={2} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={`Reply privately to ${seat.name}, or announce to everyone`} />
       {state.phase === 'day' && <p className="muted small">Private replies reach {seat.name}'s phone at nightfall, so nobody can show them around by day. To tell them now, use Show on my screen.</p>}
       <div className="row wrap">
-        <button type="button" className={`chip ${isReplyTrue ? 'is-on' : ''}`} onClick={() => setIsReplyTrue(true)}>True</button>
-        <button type="button" className={`chip ${!isReplyTrue ? 'is-on' : ''}`} onClick={() => setIsReplyTrue(false)}>False</button>
+        <TruthChips isTrue={isReplyTrue} onChange={setIsReplyTrue} />
         <button type="button" disabled={!reply.trim()} onClick={sendReply}>Reply to {seat.name}</button>
         <button type="button" disabled={!reply.trim()} onClick={() => { onShow({ to: [seat.id], title: 'From the Storyteller', body: reply.trim() }); send({ type: 'record', entry: { seatId: seat.id, characterId: prompt.characterId, kind: 'info', text: `${reply.trim()}\n(shown on the Storyteller's screen)`, choice: describeResponse(state, prompt), isTrue: isReplyTrue, unreliable: reason } }); setReply('') }}>Show on my screen</button>
         <button type="button" disabled={!reply.trim()} onClick={() => { send({ type: 'sendMessage', to: ['all'], title: 'Announcement', body: reply.trim() }); setReply('') }}>Announce</button>
@@ -1241,5 +1239,14 @@ function LogTab({ state, send }: { state: GameState; send: Send }) {
       </section>
       <p className="muted small">Evil starting info: {hasEvilStartingInfo(state) ? 'yes' : 'no (under 7 players, no Toymaker)'}.</p>
     </div>
+  )
+}
+
+function TruthChips({ isTrue, onChange }: { isTrue: boolean; onChange: (isTrue: boolean) => void }) {
+  return (
+    <>
+      <button type="button" className={`chip ${isTrue ? 'is-on' : ''}`} onClick={() => onChange(true)}>True</button>
+      <button type="button" className={`chip ${!isTrue ? 'is-on' : ''}`} onClick={() => onChange(false)}>False</button>
+    </>
   )
 }

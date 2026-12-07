@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "entry": ["src/worker/index.ts", "src/app/main.tsx", "scripts/simulate.ts"],
+  "duplicates": { "minOccurrences": 2 },
+  "rules": {}
+}

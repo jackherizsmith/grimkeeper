@@ -25,13 +25,29 @@ Local sign-in goes through `/auth/dev?email=you@example.com` (see Storyteller ac
 
 ## Deploy
 
+Code lives at github.com/jackherizsmith/grimkeeper (private). Production deploys from `main` only, through GitHub Actions (`.github/workflows/ci.yml`):
+
+1. Work on a branch and open a pull request into `main`.
+2. CI runs the checks: `npm run typecheck`, `npm run fallow`, `npm run simulate` (780 games, about a minute, must report 0 problems) and `npm run build`.
+3. Merge once they pass. The push to `main` runs the checks again and then `npm run deploy`, which updates https://grimkeeper.jackherizsmith.com.
+
+`main` is protected by a repository ruleset: changes arrive only through pull requests whose `checks` job has passed, and force pushes and deletion are blocked. No approval is required, since there is one maintainer.
+
+The deploy job uses the `CLOUDFLARE_API_TOKEN` secret in the GitHub `production` environment: a Cloudflare API token with the "Edit Cloudflare Workers" template, limited to the Default account. Create and rotate it yourself in the Cloudflare dashboard and set it with `gh secret set CLOUDFLARE_API_TOKEN --env production`; never paste it into chat or commit it.
+
+Run the same checks locally before pushing:
+
 ```
-npx tsc --noEmit                    # typecheck
-npx tsx scripts/simulate.ts 20      # 780 games, about a minute; must report 0 problems
-npm run deploy
+npm run typecheck
+npm run fallow
+npm run simulate
 ```
 
-`npm run deploy` builds into `dist-deploy/` and deploys from there, so it can run while `npm run dev` is using `dist/`.
+`npm run deploy` still works from a laptop with `wrangler login`, for emergencies; anything deployed that way must still be merged to `main`, or the next merge overwrites it. It builds into `dist-deploy/`, so it can run while `npm run dev` is using `dist/`. Cloudflare keeps previous Worker versions (`npx wrangler versions list`, `npx wrangler rollback`).
+
+### fallow
+
+[fallow](https://fallow.tools/docs/) checks for unused files, exports, types and dependencies, duplicated code and complexity (`.fallowrc.json`; entry points are the Worker, the app and the simulator). Unused code and duplication must be zero. Complexity is gated against `.fallow-health-baseline.json`, which records the 80 functions that were already over the thresholds when fallow was added: CI fails on any new function over the thresholds, but not on those. When you simplify one of them, refresh the baseline with `npx fallow health --save-baseline .fallow-health-baseline.json --baseline-mode identity` and commit it. Don't refresh it to hide a new finding. `npx fallow fix --dry-run` shows the safe automatic fixes.
 
 After a deploy:
 - Game logic in `src/shared/game.ts` runs in the Durable Object, so running games pick it up straight away.
@@ -39,11 +55,9 @@ After a deploy:
 - Stored game state is never migrated. A game started before a deploy is loaded as it was saved, so any new field on `GameState` or `Seat` must be read with a default (the code uses `state.prompts ?? []` and similar). Never rename or repurpose a stored field.
 - New Durable Object classes need a new `migrations` entry in `wrangler.jsonc` (the next tag is `v3`). Never edit or remove an existing tag.
 
-Code lives at github.com/jackherizsmith/grimkeeper (private, branch `main`). Deploys go from your local copy, not from GitHub, so commit and push what you deploy. Cloudflare keeps previous Worker versions (`npx wrangler versions list`, `npx wrangler rollback`).
-
 ## Testing
 
-`npx tsx scripts/simulate.ts [runsPerConfig] [scriptId]` plays seeded games of every script at every player count (5 to 15, Teensyville 5 to 6) through nights and days. The first argument is games per script and player count, so `20` is 780 games (about a minute) and `780` is about 30,000 (over half an hour). It covers setup, Fabled, phone answers, info checks, nominations, votes, executions and character changes, and checks invariants after every action:
+`npx tsx scripts/simulate.ts [runsPerConfig] [scriptId]` (`npm run simulate` runs 20) plays seeded games of every script at every player count (5 to 15, Teensyville 5 to 6) through nights and days. The first argument is games per script and player count, so `20` is 780 games (about a minute) and `780` is about 30,000 (over half an hour). It covers setup, Fabled, phone answers, info checks, nominations, votes, executions and character changes, and checks invariants after every action:
 - nothing private reaches a player's view (tokens, reminders, ledger, bluffs, other seats' characters or messages, the end-of-game reveal before the end)
 - nothing identifying is shown by day
 - no duplicate or contradictory reminders, and the dead keep no status reminders
@@ -78,6 +92,7 @@ Google won't redirect to a LAN address, so local dev signs in without Google: `.
 - `src/app/rules.ts`: Storyteller-only helpers: random setup and bluffs, the night step list, suggested night information and the check of edited information against the Grimoire, and the game-over check.
 - `src/app/Storyteller.tsx`, `src/app/Player.tsx`: the two phone UIs. `src/app/main.tsx`: home page. `src/app/ui.tsx`: shared pieces (WebSocket hook, tokens, town circle, win animation).
 - `scripts/simulate.ts`: the simulator.
+- `.github/workflows/ci.yml`: checks on every pull request, and deploy on every push to `main`.
 
 ### Adding or changing a character
 

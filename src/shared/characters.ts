@@ -1,7 +1,7 @@
 export type Team = 'townsfolk' | 'outsider' | 'minion' | 'demon' | 'traveller' | 'fabled'
-export type Edition = 'tb' | 'bmr' | 'snv' | 'fabled'
+type Edition = 'tb' | 'bmr' | 'snv' | 'fabled'
 
-export type NightEffect = 'kill' | 'reminder' | 'none'
+type NightEffect = 'kill' | 'reminder' | 'none'
 
 export interface Character {
   id: string
@@ -170,7 +170,7 @@ export const OTHER_NIGHT_ORDER = [
   'juggler', 'butler', 'spy', 'chambermaid', 'mathematician', 'dawn',
 ]
 
-export interface Script {
+interface Script {
   id: string
   name: string
   characterIds: string[]

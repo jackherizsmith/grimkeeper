@@ -4,7 +4,7 @@ import { BY_ID, TEAM_LABEL, type Team } from '../shared/characters'
 import { DISTRIBUTION, type Action, type PlayerAction, type View } from '../shared/game'
 
 export const stTokenKey = (code: string) => `gk:st:${code}`
-export const playerTokenKey = (code: string) => `gk:player:${code}`
+const playerTokenKey = (code: string) => `gk:player:${code}`
 export const readPlayerToken = (code: string) => sessionStorage.getItem(playerTokenKey(code)) ?? localStorage.getItem(playerTokenKey(code))
 export const savePlayerToken = (code: string, token: string) => {
   sessionStorage.setItem(playerTokenKey(code), token)
@@ -15,7 +15,7 @@ export const clearPlayerToken = (code: string) => {
   localStorage.removeItem(playerTokenKey(code))
 }
 
-export type Status = 'connecting' | 'open' | 'closed' | 'kicked' | 'missing'
+type Status = 'connecting' | 'open' | 'closed' | 'kicked' | 'missing'
 
 export function useGame<T extends View>(code: string, token: string | null) {
   const [view, setView] = useState<T | null>(null)
@@ -89,7 +89,7 @@ export function Token({ characterId, size = 'md', isDead, label }: { characterId
   )
 }
 
-export function CharacterLine({ characterId, children }: { characterId: string; children?: ReactNode }) {
+function CharacterLine({ characterId, children }: { characterId: string; children?: ReactNode }) {
   const ch = BY_ID[characterId]
   if (!ch) return null
   return (
@@ -162,7 +162,7 @@ export function Marks({ marks, max = 4 }: { marks: Mark[]; max?: number }) {
   )
 }
 
-export interface CircleSeat {
+interface CircleSeat {
   id: string
   name: string
   characterId: string | null

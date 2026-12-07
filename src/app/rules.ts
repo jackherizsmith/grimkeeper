@@ -2,7 +2,7 @@ import { shuffle, sample } from 'lodash-es'
 import { BY_ID, FIRST_NIGHT_ORDER, OTHER_NIGHT_ORDER, TEAM_LABEL, isGoodTeam, type Character, type Team } from '../shared/characters'
 import { DISTRIBUTION, ONCE_PER_GAME_AT_NIGHT, defaultAlignment, hasEvilStartingInfo, isTraveller, newId, teamOf, unreliableReason, type Alignment, type GameState, type Prompt, type PromptSpec, type Reminder, type Seat } from '../shared/game'
 
-export interface SetupAssignment {
+interface SetupAssignment {
   seatId: string
   characterId: string
   shownCharacterId: string
@@ -10,7 +10,7 @@ export interface SetupAssignment {
   reminders: Reminder[]
 }
 
-export function outsiderAdjustment(characterIds: string[]) {
+function outsiderAdjustment(characterIds: string[]) {
   return characterIds.reduce((sum, id) => {
     const m = BY_ID[id]?.outsiderModifier
     if (m === 'plusOrMinusOne') return sum + (Math.random() < 0.5 ? -1 : 1)
@@ -84,7 +84,7 @@ export function generateSetup(state: GameState): { assignments: SetupAssignment[
   return { assignments, bluffs, problems }
 }
 
-export const SPECIAL_STEPS: Record<string, { name: string; first: string; other: string }> = {
+const SPECIAL_STEPS: Record<string, { name: string; first: string; other: string }> = {
   dusk: { name: 'Dusk', first: 'Everyone closes their eyes. Check the Grimoire before waking anyone.', other: 'Everyone closes their eyes. Clear reminders that expire at dusk.' },
   minioninfo: { name: 'Minion info', first: 'Wake all Minions. Show them who the Demon is and who each other are.', other: '' },
   demoninfo: { name: 'Demon info', first: 'Wake the Demon. Show them their Minions, then 3 good characters not in play (bluffs).', other: '' },
@@ -155,7 +155,7 @@ export function nightSteps(state: GameState): NightStep[] {
 
 export { unreliableReason }
 
-export type InfoKind = 'ping' | 'number' | 'yesno' | 'character' | 'grandchild' | 'dreamer' | 'sage'
+type InfoKind = 'ping' | 'number' | 'yesno' | 'character' | 'grandchild' | 'dreamer' | 'sage'
 
 export interface InfoFields {
   kind: InfoKind
@@ -476,7 +476,7 @@ export const describeResponse = (state: GameState, p: Prompt) => {
   return [r.playerIds.map((id) => state.seats.find((s) => s.id === id)?.name).join(', '), r.characterIds.map(chName).join(', '), r.text].filter(Boolean).join(' · ') || 'nobody'
 }
 
-export interface GameOver {
+interface GameOver {
   winner: Alignment
   reason: string
   caveats: string[]

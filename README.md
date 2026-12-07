@@ -39,7 +39,7 @@ After a deploy:
 - Stored game state is never migrated. A game started before a deploy is loaded as it was saved, so any new field on `GameState` or `Seat` must be read with a default (the code uses `state.prompts ?? []` and similar). Never rename or repurpose a stored field.
 - New Durable Object classes need a new `migrations` entry in `wrangler.jsonc` (the next tag is `v3`). Never edit or remove an existing tag.
 
-The project is not a git repository. The live Worker is the only deployed copy, and Cloudflare keeps previous versions (`npx wrangler versions list`, `npx wrangler rollback`).
+Code lives at github.com/jackherizsmith/grimkeeper (private, branch `main`). Deploys go from your local copy, not from GitHub, so commit and push what you deploy. Cloudflare keeps previous Worker versions (`npx wrangler versions list`, `npx wrangler rollback`).
 
 ## Testing
 

@@ -1,0 +1,141 @@
+# Grimkeeper
+
+A Storyteller's companion for running Blood on the Clocktower in person. The Storyteller keeps the Grimoire on their phone, and each player's phone shows only what their seat should know.
+
+Live at https://grimkeeper.jackherizsmith.com (Cloudflare account "Default", pinned in `wrangler.jsonc`). The workers.dev address is turned off.
+
+## Using it
+
+**Storyteller.** Sign in with Google on the home page, start a game, pick a script, type in the players' names, then generate a random setup (or assign characters by hand) and deal. The hand-out screen shows one seat's QR code at a time; each player scans theirs. From then on the Grimoire tab is the paper Grimoire: characters, reminders, deaths, the night order with suggested information, nominations and votes. The app suggests when the game may be over; you confirm it. Your games are listed on the home page and open on any device you sign in on.
+
+**Players.** No account. Scan the seat code with the phone camera. At night the phone shows your character, private information and wake prompts; by day it shows nothing that could prove who you are. When the game ends, every phone plays a "Good wins" / "Evil wins" animation, then shows every character, the Demon bluffs and what information was false and why (Town tab).
+
+The signed-out home page shows "Are you a player?" first, with a random Trouble Brewing character card (the "Another" button cycles through all 22 without repeats, tracked per tab in `sessionStorage`), then "Are you a Storyteller?" with the sign-in button. Signed in, only the Storyteller card shows.
+
+## Run it
+
+```
+npm install
+npm run dev
+```
+
+Open the address wrangler prints for your network (e.g. `http://192.168.1.57:8787`), not `localhost`, so the join QR code works for phones on the same wifi. `npm run dev` rebuilds the front end on save (`vite build --watch` into `dist/`) and reloads the Worker.
+
+Local sign-in goes through `/auth/dev?email=you@example.com` (see Storyteller accounts). Local and live games are stored separately.
+
+## Deploy
+
+```
+npx tsc --noEmit                    # typecheck
+npx tsx scripts/simulate.ts 20      # 780 games, about a minute; must report 0 problems
+npm run deploy
+```
+
+`npm run deploy` builds into `dist-deploy/` and deploys from there, so it can run while `npm run dev` is using `dist/`.
+
+After a deploy:
+- Game logic in `src/shared/game.ts` runs in the Durable Object, so running games pick it up straight away.
+- Phones keep the old front end until they reload. Anything new in the UI only appears after a reload.
+- Stored game state is never migrated. A game started before a deploy is loaded as it was saved, so any new field on `GameState` or `Seat` must be read with a default (the code uses `state.prompts ?? []` and similar). Never rename or repurpose a stored field.
+- New Durable Object classes need a new `migrations` entry in `wrangler.jsonc` (the next tag is `v3`). Never edit or remove an existing tag.
+
+The project is not a git repository. The live Worker is the only deployed copy, and Cloudflare keeps previous versions (`npx wrangler versions list`, `npx wrangler rollback`).
+
+## Testing
+
+`npx tsx scripts/simulate.ts [runsPerConfig] [scriptId]` plays seeded games of every script at every player count (5 to 15, Teensyville 5 to 6) through nights and days. The first argument is games per script and player count, so `20` is 780 games (about a minute) and `780` is about 30,000 (over half an hour). It covers setup, Fabled, phone answers, info checks, nominations, votes, executions and character changes, and checks invariants after every action:
+- nothing private reaches a player's view (tokens, reminders, ledger, bluffs, other seats' characters or messages, the end-of-game reveal before the end)
+- nothing identifying is shown by day
+- no duplicate or contradictory reminders, and the dead keep no status reminders
+- setup matches the distribution (including Baron, Godfather, Fang Gu, Vigormortis and Sentinel), the Drunk, Lunatic, red herring and bluffs are valid
+- the night list drops the dead and never shifts mid-night, every choosing character has a working prompt, once-per-game abilities are used up
+- suggested information for a sober, healthy player is never false or blocked
+- nominations and votes follow the rules, executions kill and are recorded
+- any game that is over is flagged by the game-over check with the right winner, and nothing is suggested after the end
+
+Failures print with their seed so they can be replayed.
+
+What it does not prove: that the app's reading of each character is right (the info checker and the suggestion share the same rules code, so a consistent misreading passes), interactions the Storyteller resolves by hand, or character changes other than the Scarlet Woman. Targeted scenario tests with expected results taken from the official rules would close that gap.
+
+When you add a field to `PlayerView`, add a leak check for it to the simulator if it carries anything private.
+
+## Storyteller accounts
+
+Storytellers sign in with Google; players never need an account. Each account's games live in its own `Account` Durable Object (keyed by the Google `sub`), which holds each game's Storyteller token, so a signed-in Storyteller can open their games from any device. Sessions are a signed cookie (`SESSION_SECRET`), with no session store. Each account can start at most 10 games an hour (`GAMES_PER_HOUR` in `src/worker/index.ts`, counted separately from the games list, so removing games doesn't reset it); games are kept indefinitely. Games started before sign-in existed are added to an account when its owner signs in on the browser that holds their token.
+
+Secrets on the live Worker: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`. Set or rotate them yourself with `npx wrangler secret put NAME`; never paste them into chat or commit them. Rotating `SESSION_SECRET` signs everyone out. The Google OAuth client allows the redirect URI `https://grimkeeper.jackherizsmith.com/auth/callback`; a new domain needs adding there.
+
+Google won't redirect to a LAN address, so local dev signs in without Google: `.dev.vars` (git-ignored) sets `DEV_LOGIN=1` and a `SESSION_SECRET`, and `/auth/dev?email=you@example.com` signs you in. Never set `DEV_LOGIN` on the live Worker.
+
+## How it fits together
+
+- `src/worker/auth.ts`: Google sign-in and the session cookie.
+- `src/worker/index.ts`: the Worker, one `Account` Durable Object per Storyteller, and one `Game` Durable Object per game (keyed by the 4-letter code). The game holds the state, applies Storyteller actions, and sends every WebSocket its own view. Players can only read and send requests; only the Storyteller token can change anything.
+  - Public routes: `/auth/{google,callback,logout,dev}`, `GET /api/me`, `POST /api/games` (signed in), `/api/games/CODE/{st-token,claim,forget}` (signed in, owner only), `/api/games/CODE/join` and `/api/games/CODE/ws`.
+  - `summary`, `verify` and `init` are internal to the Worker and never forwarded from outside.
+- `src/shared/game.ts`: state, actions (`reduce`, `reducePlayer`) and `playerView`, which is the privacy boundary. Anything not in `PlayerView` never reaches a player's phone. Also the automatic bookkeeping: reminder expiry, kill marking, clearing effects on death or character change.
+- `src/shared/characters.ts`: characters (abilities paraphrased), phone prompt settings (`PHONE_ACTIONS`), night order and the built-in scripts, including the Teensyville presets.
+- `src/app/rules.ts`: Storyteller-only helpers: random setup and bluffs, the night step list, suggested night information and the check of edited information against the Grimoire, and the game-over check.
+- `src/app/Storyteller.tsx`, `src/app/Player.tsx`: the two phone UIs. `src/app/main.tsx`: home page. `src/app/ui.tsx`: shared pieces (WebSocket hook, tokens, town circle, win animation).
+- `scripts/simulate.ts`: the simulator.
+
+### Adding or changing a character
+
+1. `characters.ts`: add it to `CHARACTERS` with its id from the official script tool, team, edition, ability, night reminders and reminder tokens. If it chooses at night, set `choose` and `effect`, and add any limits (e.g. `cannotChooseSelf`) to `PHONE_ACTIONS`. Add it to `FIRST_NIGHT_ORDER` / `OTHER_NIGHT_ORDER`.
+2. `rules.ts`: if it gets information, give it an `INFO_KIND` and handle it in `trueFields`, `renderInfo` and `checkInfo`; otherwise add a case to `suggest`. If it changes setup, update `generateSetup` / `outsiderAdjustment`. If it works when dead, add it to `WORKS_WHEN_DEAD`. If it can end the game, update `gameOverCheck`.
+3. `game.ts`: if its reminder wears off, add it to `REMINDER_EXPIRY`; if it protects from the Demon, `PROTECTED_CHARACTERS`; if its reminder should outlive it, `OUTLIVES_SOURCE`.
+4. Run the simulator and play it through once locally.
+
+## Rules decisions
+
+Setup and information
+- Demon bluffs are good characters not in play: Townsfolk first, then Outsiders. The Drunk, Lunatic and Marionette are only used as a last resort, because nobody can claim to be them. The Drunk is shown a Townsfolk that is not in play and not a bluff.
+- Under 7 players, Minion and Demon info steps are skipped unless the Toymaker is in play.
+- Travellers are left out for now: the Storyteller can't pick one for a seat and the simulator doesn't play them. The rules still treat a Traveller seat correctly (outside the setup counts and the 2-alive rule), but there is no exile.
+- Suggested info is always the truth from the Grimoire. When the player is drunk, poisoned, or the Vortox is in play, the Storyteller gets a warning and edits the message before sending.
+- Info characters use structured fields (players, character, number, yes/no). The night card checks them against the Grimoire live, allowing for anything that could misregister (the Spy and Recluse, alive or dead), and every message sent is written to a Storyteller-only ledger with the truth flag and why the player was unreliable at the time.
+- Every message the Storyteller sends is logged to the ledger. Messages the app can't check are marked true by default, or false when the recipient is drunk, poisoned or otherwise unreliable; the Storyteller can flip either. The end-of-game reveal shows players these flags, so they should be right before the game ends.
+- The Spy gets a text snapshot of the Grimoire at their night step only, never a live view. A dead Spy gets no more (unless the Vigormortis kept their ability); past snapshots stay readable on their phone at night. A drunk or poisoned Spy can be shown a false Grimoire: edit the snapshot before sending.
+
+Privacy and phones
+- Seats exist only because the Storyteller typed them into the Grimoire. There is no open joining: a phone gets in only with its seat's code.
+- Seat codes are one-time claim tokens, separate from the session token. Claiming one issues a fresh session token and clears the claim, so a photographed QR is useless after use. The hand-out screen shows one code at a time and never shows the next one until the Storyteller taps for it.
+- By day a player's phone receives no character, alignment, private messages or night prompts (enforced in `playerView`, not just hidden), so nobody can prove who they are by showing their screen. Private messages sent by day arrive at nightfall; the Storyteller can show them on their own screen instead.
+- Other players' tokens on a phone's circle are blank (no seat numbers); the phone's own seat is highlighted.
+- Day abilities use one generic form for every player ("Use an ability": players plus text), so the form itself proves nothing. It is offered by day only (night abilities go through wake prompts); "Message the Storyteller" works day and night. The Storyteller's inbox shows the true and believed character with a hint.
+- A request the server refuses gets a `rejected` reply with a reason, which the phone shows. A player can have at most 5 unhandled requests at once.
+- At night the Storyteller can wake a player on their phone for any choosing character; the choice fills the night step, and the Storyteller still decides what happens.
+- Once characters are dealt, Setup is hidden and the server refuses setup actions (script, seats, setup, bluffs, deal). Late scanners are handed codes from the Grimoire or a seat sheet.
+- At the end every seat's true character and alignment, the Demon bluffs and the info ledger (text, truth flag, reason) go to every phone. Reminders, Storyteller notes and other players' private messages never do.
+
+Nights
+- Night wakes are one player at a time, in night order, because later steps depend on earlier ones (a Ravenkeeper learns only once the Demon has killed them).
+- The night list leaves out the dead (except characters that work when dead, such as the Ravenkeeper, Sage, Moonchild, Sweetheart, Barber and Klutz, or anyone with the Vigormortis's 'Has ability'). Steps whose trigger didn't happen (no Ravenkeeper death, no Undertaker execution, a once-per-game ability already used) are greyed out and skipped by Next and Previous.
+- Once-per-game night abilities (Courtier, Professor, Seamstress, Assassin) get 'No ability' automatically when used.
+- Reminders update themselves on the server: a phone answer to a wake prompt applies the character's reminder (Poisoned, Safe, Master…) unless the actor is drunk or poisoned; short-lived reminders wear off at dawn or dusk (`REMINDER_EXPIRY`); and when a player dies or their character is changed, reminders their old ability placed on others are removed.
+- A working Demon's kill marks the target to die at dawn, unless something could stop it (Safe or Protected, a working Soldier, Mayor, Fool or Sailor, a living Tea Lady, a Fang Gu jump, choosing themselves), in which case it is logged as the Storyteller's call. A drunk or poisoned Soldier, Mayor, Fool or Sailor has no protection, so the kill is marked. A drunk or poisoned Demon's kill does nothing. Zombuul, Po, Shabaloth, Minion kills, the Sailor's target and anything else needing judgement stay manual.
+- A Demon choosing themselves is always the Storyteller's call. Only the Imp passes on: change the chosen Minion's character to the Imp in the Grimoire, which also ends their Minion ability's effects.
+- The dead: at dawn, status reminders (Poisoned, Drunk, Safe, Protected, Mad, Cursed, Chosen, Survives execution, Cannot die) come off dead players, after night death triggers like the Ravenkeeper have resolved; Master and vote reminders stay because ghost votes still count. A dead or killed-tonight player's choice has no effect (unless the Vigormortis kept their ability), an effect on a dead target is left to the Storyteller, and a Devil's Advocate save records the execution without the death.
+- Night kills are marked "dies at dawn" and only become public when the Storyteller starts the day.
+
+Days
+- Each player may nominate once per day (the Butcher may nominate again after the first execution) and be nominated once per day. Self-nomination is allowed. As in the official rules, the dead can't nominate but can be nominated.
+- Starting the night needs the day's execution, or "No execution", to be recorded first.
+- The Virgin: the first nomination of a real Virgin uses up the ability. If a Townsfolk nominated a working Virgin, the card offers "Execute" to record the nominator's execution immediately (the Spy may register as a Townsfolk, so that's the Storyteller's call). A drunk or poisoned Virgin, or a Drunk who thinks they're the Virgin, does nothing.
+- The Butler: the vote card shows the Butler's Master and flags in red when a working Butler's hand is up without the Master's; a drunk or poisoned Butler votes freely. The app counts the hand either way: enforcing it is the Storyteller's call (set the hand to Down to discount it).
+- Dead players show how they died in the Storyteller's Grimoire (☠ killed, ⚖ executed, with when), and on everyone's circle as a shroud with their ghost vote.
+
+Game over
+- The app spots when the game may be over (`gameOverCheck` in `rules.ts`) and shows a card for the Storyteller to confirm or dismiss with "Not yet": no Demon alive or in play, only 2 players alive with a Demon, a working Saint or good twin executed, a working Mayor with 3 alive and no execution, or a working Vortox with no execution. Travellers don't count. Cases that need judgement (Scarlet Woman, Imp star-pass, Zombuul, Mastermind, both twins alive) are listed on the card as things to check. The Klutz is left to the Storyteller.
+- Ending the game plays a full-screen fade in the winning team's colour on every connected phone (with "You won" / "You lost" from each player's true alignment). It plays only at the moment the game ends, not when an ended game is reopened; tapping closes it.
+
+Other
+- Ids match the official script tool, so a script JSON can be imported. Characters outside the three base editions are reported as not yet available.
+- `crypto.randomUUID` is unavailable on plain-http LAN addresses, so ids come from `crypto.getRandomValues`.
+
+## Troubleshooting
+
+- **A phone opens builds.jackherizsmith.com instead of Grimkeeper.** Before Grimkeeper had its domain, the propostas catch-all sent unknown `*.jackherizsmith.com` addresses to builds with a permanent (301) redirect, and browsers remember those. The server is fine. Open the address in a private tab, or clear the browser's data for jackherizsmith.com.
+- **Sign-in fails.** Google only accepts the https address. `http://grimkeeper…` is served without switching to https; turning on "Always Use HTTPS" for the jackherizsmith.com zone in Cloudflare fixes that for every site on the domain.
+- **"You've started 10 games in the last hour".** The per-account limit; it frees up as the hour rolls on.
+- **A player's phone shows something stale after a deploy.** Ask them to reload.

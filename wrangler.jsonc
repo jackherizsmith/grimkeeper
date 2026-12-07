@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "grimkeeper",
+  "account_id": "85b961317beda990b849f53bb3167d4c",
+  "main": "src/worker/index.ts",
+  "routes": [{ "pattern": "grimkeeper.jackherizsmith.com", "custom_domain": true }],
+  "workers_dev": false,
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "GAME", "class_name": "Game" }, { "name": "ACCOUNT", "class_name": "Account" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Game"] }, { "tag": "v2", "new_sqlite_classes": ["Account"] }],
+  "observability": { "enabled": true }
+}

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { findLast, findLastIndex, isEqual, uniqBy } from 'lodash-es'
 import { BY_ID, CHARACTERS, SCRIPTS, TEAM_LABEL, type Team } from '../shared/characters'
 import {
-  DISTRIBUTION, aliveCount, defaultAlignment, hasEvilStartingInfo, isTraveller, nominationRules, onTheBlock, teamOf, voteThreshold, voteTotal, votingOrder,
+  DISTRIBUTION, aliveCount, defaultAlignment, exileThreshold, gameSummary, hasEvilStartingInfo, isTraveller, nominationRules, onTheBlock, teamOf, voteThreshold, voteTotal, votingOrder,
   type Action, type Alignment, type GameState, type Prompt, type Seat, type StView,
 } from '../shared/game'
 import { checkInfo, choiceHint, gameOverCheck, infoCheck, describeResponse, generateSetup, infoShape, nightSteps, promptSpecFor, renderInfo, suggest, unreliableReason, type Draft, type InfoFields, type NightStep } from './rules'
@@ -211,6 +211,7 @@ function SetupTab({ state, connected, send, onSelect, onHandOut }: { state: Game
           <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Add players: Ana, Ben, Cat…" />
           <button type="submit">Add</button>
         </form>
+        <AddTraveller state={state} send={send} />
         {state.seats.some((s) => !s.hasDevice) && (
           <button type="button" className="primary wide" onClick={() => onHandOut()}>
             Hand out seats one by one ({state.seats.filter((s) => !s.hasDevice).length} waiting)
@@ -244,7 +245,7 @@ function SetupTab({ state, connected, send, onSelect, onHandOut }: { state: Game
               {[0, 1, 2].map((i) => (
                 <select key={i} value={state.bluffs[i] ?? ''} onChange={(e) => { const b = [...state.bluffs]; b[i] = e.target.value; send({ type: 'setBluffs', bluffs: b }) }}>
                   <option value="">—</option>
-                  {state.scriptCharacterIds.filter((id) => ['townsfolk', 'outsider'].includes(BY_ID[id].team)).map((id) => <option key={id} value={id}>{chName(id)}</option>)}
+                  {availableBluffs(state, i).map((id) => <option key={id} value={id}>{chName(id)}</option>)}
                 </select>
               ))}
             </div>
@@ -345,6 +346,11 @@ function HandOut({ state, startId, send, onClose }: { state: GameState; startId?
       )}
     </div>
   )
+}
+
+function availableBluffs(state: GameState, slot: number) {
+  const taken = new Set([...state.seats.flatMap((s) => [s.characterId, s.shownCharacterId]), ...state.bluffs.filter((_, i) => i !== slot)])
+  return state.scriptCharacterIds.filter((id) => ['townsfolk', 'outsider'].includes(BY_ID[id].team) && (!taken.has(id) || state.bluffs[slot] === id))
 }
 
 function SetupWarnings({ state }: { state: GameState }) {
@@ -476,22 +482,28 @@ function GrimoireTab({ state, onSelect, send, onHandOut }: { state: GameState; o
           {legend.length > 0 && <div className="legend">{legend.map((m) => <span key={m.label}>{m.icon} {m.label}</span>)}</div>}
         </>
       )}
-      <section>
-        <h3>Demon bluffs</h3>
-        <div className="chips">{state.bluffs.map((b) => <span key={b} className="chip">{chName(b)}</span>)}</div>
-      </section>
+      {state.phase === 'ended' && <GameSummary state={state} />}
+      <details className="small">
+        <summary>Demon bluffs: {state.bluffs.map(chName).join(', ') || 'none'}</summary>
+        <div className="stack">{state.bluffs.map((b) => <p key={b} className="small"><strong>{chName(b)}</strong> {BY_ID[b]?.ability}</p>)}</div>
+      </details>
       {state.fabledIds.length > 0 && (
-        <section>
-          <h3>Fabled</h3>
+        <details className="small">
+          <summary>Fabled: {state.fabledIds.map(chName).join(', ')}</summary>
           {state.fabledIds.map((id) => <p key={id} className="small"><strong className="team-fabled">{chName(id)}</strong> {BY_ID[id].ability}</p>)}
           {state.fabledIds.includes('toymaker') && <p className="note small">Demon has skipped an attack {state.toymakerSkips} time{state.toymakerSkips === 1 ? '' : 's'}{state.toymakerSkips === 0 ? ': they must skip at least once before the game ends.' : '.'}</p>}
-        </section>
+        </details>
       )}
+      {state.phase !== 'ended' && <SpyGrimoireCard state={state} send={send} />}
+      {state.phase !== 'ended' && state.phase !== 'lobby' && <AddTraveller state={state} send={send} />}
       {state.phase !== 'ended' && state.phase !== 'lobby' && (
-        <section className="row">
-          <button type="button" onClick={() => confirm('End the game with good winning?') && send({ type: 'endGame', winner: 'good' })}>Good wins</button>
-          <button type="button" onClick={() => confirm('End the game with evil winning?') && send({ type: 'endGame', winner: 'evil' })}>Evil wins</button>
-        </section>
+        <details className="small">
+          <summary>End the game</summary>
+          <div className="row">
+            <button type="button" onClick={() => confirm('End the game with good winning?') && send({ type: 'endGame', winner: 'good' })}>Good wins</button>
+            <button type="button" onClick={() => confirm('End the game with evil winning?') && send({ type: 'endGame', winner: 'evil' })}>Evil wins</button>
+          </div>
+        </details>
       )}
     </div>
   )
@@ -533,7 +545,7 @@ function SeatSheet({ state, seat, isConnected, send, onClose, onHandOut }: { sta
   const options = (filter: (id: string) => boolean) => (
     <>
       <option value="">No character</option>
-      {(['townsfolk', 'outsider', 'minion', 'demon'] as Team[]).map((team) => (
+      {(['townsfolk', 'outsider', 'minion', 'demon', 'traveller'] as Team[]).map((team) => (
         <optgroup key={team} label={TEAM_LABEL[team]}>
           {CHARACTERS.filter((c) => c.team === team && filter(c.id)).sort((a, b) => Number(scriptSet.has(b.id)) - Number(scriptSet.has(a.id))).map((c) => (
             <option key={c.id} value={c.id}>{c.name}{scriptSet.has(c.id) ? '' : ' (off script)'}</option>
@@ -555,14 +567,19 @@ function SeatSheet({ state, seat, isConnected, send, onClose, onHandOut }: { sta
 
   return (
     <Sheet title={<><Token characterId={seat.characterId} size="sm" isDead={seat.isDead} /> {seat.name}</>} onClose={onClose}>
-      <section className="stack">
-        <h3>Character</h3>
+      {seat.characterId && (
+        <div className={`seat-ability ${teamClass(teamOf(seat.characterId) ?? undefined)}`}>
+          <strong>{chName(seat.characterId)}</strong>{seat.shownCharacterId !== seat.characterId && <span className="muted"> · thinks they are the {chName(seat.shownCharacterId)}</span>}
+          <p className="small">{BY_ID[seat.characterId]?.ability}</p>
+          {seat.reminders.length > 0 && <p className="tiny muted">{seat.reminders.map((r) => `${reminderIcon(r.text)} ${r.text}`).join(' · ')}</p>}
+        </div>
+      )}
+      <details className="sheet-section">
+        <summary>Character</summary>
+        <div className="stack">
         <label>True character<select value={characterId} onChange={(e) => changeCharacter(e.target.value)}>{options(() => true)}</select></label>
         <label>They think they are<select value={shownCharacterId} onChange={(e) => setShownCharacterId(e.target.value)}>{options(() => true)}</select></label>
-        <div className="row">
-          <span className="small muted">True alignment</span>
-          {(['good', 'evil'] as Alignment[]).map((a) => <button key={a} type="button" className={`chip ${alignment === a ? 'is-on' : ''}`} onClick={() => setAlignment(a)}>{a}</button>)}
-        </div>
+        <AlignmentChips label="True alignment" value={alignment} onChange={setAlignment} />
         <div className="row">
           <span className="small muted">They think they are</span>
           {(['good', 'evil'] as Alignment[]).map((a) => <button key={a} type="button" className={`chip ${shownAlignment === a ? 'is-on' : ''}`} onClick={() => setShownAlignment(a)}>{a}</button>)}
@@ -572,10 +589,12 @@ function SeatSheet({ state, seat, isConnected, send, onClose, onHandOut }: { sta
           onClick={() => send({ type: 'setCharacter', seatId: seat.id, characterId, shownCharacterId: shownCharacterId || characterId, alignment, shownAlignment, shouldNotify })}>
           Save character
         </button>
-      </section>
+      </div>
+      </details>
 
-      <section className="stack">
-        <h3>Reminders</h3>
+      <details className="sheet-section">
+        <summary>Reminders</summary>
+        <div className="stack">
         <div className="chips">
           {seat.reminders.map((r) => (
             <button key={r.id} type="button" className="chip is-on" onClick={() => send({ type: 'removeReminder', seatId: seat.id, reminderId: r.id })}>{r.text} <span className="muted">({chName(r.sourceId)}) ×</span></button>
@@ -592,10 +611,12 @@ function SeatSheet({ state, seat, isConnected, send, onClose, onHandOut }: { sta
           <input value={reminderText} onChange={(e) => setReminderText(e.target.value)} placeholder="Custom reminder" />
           <button type="submit">Add</button>
         </form>
-      </section>
+      </div>
+      </details>
 
-      <section className="stack">
-        <h3>Life</h3>
+      <details className="sheet-section">
+        <summary>Life</summary>
+        <div className="stack">
         <div className="row wrap">
           {seat.isDead
             ? <button type="button" onClick={() => send({ type: 'setDead', seatId: seat.id, isDead: false })}>Bring back to life</button>
@@ -605,19 +626,23 @@ function SeatSheet({ state, seat, isConnected, send, onClose, onHandOut }: { sta
           )}
           {seat.isDead && <button type="button" onClick={() => send({ type: 'setGhostVote', seatId: seat.id, hasGhostVote: !seat.hasGhostVote })}>{seat.hasGhostVote ? 'Use up ghost vote' : 'Restore ghost vote'}</button>}
         </div>
-      </section>
+      </div>
+      </details>
 
-      <LedgerList state={state} seatId={seat.id} title={`${seat.name}'s history`} send={send} />
+      <LedgerList state={state} seatId={seat.id} title={`${seat.name}'s history`} send={send} isCollapsed />
 
-      <section className="stack">
-        <h3>Private message</h3>
+      <details className="sheet-section">
+        <summary>Private message</summary>
+        <div className="stack">
         <textarea rows={2} value={messageText} onChange={(e) => setMessageText(e.target.value)} placeholder="Send something to just this player" />
         {state.phase === 'day' && <p className="muted small">Sent by day, this reaches their phone at nightfall.</p>}
         <button type="button" disabled={!messageText.trim()} onClick={() => { send({ type: 'sendMessage', to: [seat.id], title: 'From the Storyteller', body: messageText.trim() }); recordMessages(state, send, [seat.id], messageText.trim()); setMessageText('') }}>Send to {seat.name}</button>
-      </section>
+      </div>
+      </details>
 
-      <section className="stack">
-        <h3>Seat</h3>
+      <details className="sheet-section">
+        <summary>Seat</summary>
+        <div className="stack">
         <form className="row" onSubmit={(e) => { e.preventDefault(); send({ type: 'renameSeat', seatId: seat.id, name }) }}>
           <input value={name} onChange={(e) => setName(e.target.value)} />
           <button type="submit">Rename</button>
@@ -629,13 +654,22 @@ function SeatSheet({ state, seat, isConnected, send, onClose, onHandOut }: { sta
             : <button type="button" onClick={onHandOut}>Show {seat.name}'s seat code</button>}
           {state.phase === 'lobby' && <button type="button" className="danger" onClick={() => { send({ type: 'removeSeat', seatId: seat.id }); onClose() }}>Remove seat</button>}
         </div>
-      </section>
+      </div>
+      </details>
     </Sheet>
   )
 }
 
 function NightTab({ state, send, onShow, onSelect }: { state: GameState; send: Send; onShow: (d: Draft) => void; onSelect: (id: string) => void }) {
   const steps = useMemo(() => nightSteps(state), [state])
+  const keys = steps.map((s) => s.key).join(',')
+  const place = useRef({ keys, key: steps[state.nightStep]?.key })
+  useEffect(() => {
+    const previous = place.current
+    const moved = keys !== previous.keys && previous.key ? steps.findIndex((s) => s.key === previous.key) : -1
+    if (moved >= 0 && moved !== state.nightStep) send({ type: 'setNightStep', nightStep: moved })
+    place.current = { keys, key: steps[moved >= 0 ? moved : state.nightStep]?.key }
+  }, [keys, state.nightStep])
   if (state.phase !== 'night') {
     return <div className="card"><h2>It is not night</h2><p className="muted">{state.phase === 'lobby' ? 'Deal characters in Setup to begin Night 1.' : 'Start the night from the Day tab.'}</p></div>
   }
@@ -707,7 +741,7 @@ function StepCard({ state, step, send, onShow, onSelect }: { state: GameState; s
   return (
     <div className={`card step-card ${ch ? teamClass(ch.team) : ''}`}>
       <div className="row">
-        {ch && <Token characterId={ch.id} />}
+        {(ch || step.key === 'newimp') && <Token characterId={ch?.id ?? 'imp'} />}
         <div>
           <h2>{step.title}</h2>
           {step.seats.length > 0 && (
@@ -790,6 +824,7 @@ function StepCard({ state, step, send, onShow, onSelect }: { state: GameState; s
               ))}
             </div>
           )}
+          {step.characterId === 'imp' && actor && picks.includes(actor.id) && <StarPass state={state} imp={actor} send={send} />}
           {autoNote && !isOverride && <p className="warn small">{autoNote.text}</p>}
           {isOverride && <p className="note small">{actor?.name} chose {answeredText}. You've picked someone else, so your ruling is logged alongside their choice.</p>}
           {ch?.effect === 'kill' && <p className="muted small">Check protection first: Safe, Protected, Soldier, Tea Lady, Fool, Sailor, Mayor bounce, Goon, Fang Gu jump. Deaths are only shown to players at dawn.</p>}
@@ -970,18 +1005,21 @@ function InfoEditor({ state, characterId, actorId, info, onChange }: { state: Ga
     next[i] = id
     onChange({ ...info, characterIds: next.filter(Boolean) })
   }
+  const isNamedPlayer = shape.kind === 'character'
   return (
     <div className="info-editor">
+      {isNamedPlayer && shape.players > 0 && <span className="tiny muted">The player they chose</span>}
       {shape.players > 0 && (
         <div className="chips">
           {state.seats.filter((s) => !(isSelfExcluded && s.id === actorId)).map((s) => (
             <button key={s.id} type="button" className={`chip ${info.players.includes(s.id) ? 'is-on' : ''}`} onClick={() => togglePlayer(s.id)}>
-              {s.name} <span className={`tiny ${teamClass(teamOf(s.characterId) ?? undefined)}`}>{chName(s.characterId)}</span>
+              {s.name}{!isNamedPlayer && <span className={`tiny ${teamClass(teamOf(s.characterId) ?? undefined)}`}> {chName(s.characterId)}</span>}
             </button>
           ))}
           {shape.kind === 'ping' && <button type="button" className={`chip ${!info.players.length && !info.characterIds.length ? 'is-on' : ''}`} onClick={() => onChange({ ...info, players: [], characterIds: [] })}>None in play</button>}
         </div>
       )}
+      {isNamedPlayer && <span className="tiny muted">Show them as</span>}
       {Array.from({ length: shape.characters }, (_, i) => (
         <select key={i} value={info.characterIds[i] ?? ''} onChange={(e) => setCharacter(i, e.target.value)}>
           <option value="">Choose a character</option>
@@ -1077,6 +1115,8 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
   const [nomineeId, setNomineeId] = useState('')
   const [announcement, setAnnouncement] = useState('')
   const [executeId, setExecuteId] = useState('')
+  const [exileCallerId, setExileCallerId] = useState('')
+  const [exileId, setExileId] = useState('')
   if (state.phase !== 'day') {
     return <div className="card"><h2>It is not day</h2><p className="muted">{state.phase === 'night' ? 'Finish the night and tap Start Day at dawn.' : 'Deal characters in Setup to begin.'}</p></div>
   }
@@ -1085,10 +1125,12 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
   const block = onTheBlock(state)
   const hasExecuted = state.executions.some((e) => e.day === state.dayNumber)
   const name = (id: string) => state.seats.find((s) => s.id === id)?.name ?? '?'
-  const { canNominate, canBeNominated } = nominationRules(state)
+  const { canNominate, canBeNominated, canBeExiled } = nominationRules(state)
+  const exilable = state.seats.filter((s) => canBeExiled(s.id))
 
   return (
     <div className="stack-lg">
+      <DayTimer state={state} />
       <div className="stats">
         <div><strong>{aliveCount(state.seats)}</strong><span>alive</span></div>
         <div><strong>{voteThreshold(state.seats)}</strong><span>votes needed</span></div>
@@ -1106,7 +1148,7 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
           </select></label>
           <label>Nominee<select value={nomineeId} onChange={(e) => setNomineeId(e.target.value)}>
             <option value="">Who is nominated?</option>
-            {state.seats.map((s) => <option key={s.id} value={s.id} disabled={!canBeNominated(s.id)}>{s.name}{s.isDead ? ' (dead)' : ''}{canBeNominated(s.id) ? '' : ' (nominated today)'}</option>)}
+            {state.seats.map((s) => <option key={s.id} value={s.id} disabled={!canBeNominated(s.id)}>{s.name}{s.isDead ? ' (dead)' : ''}{canBeNominated(s.id) ? '' : isTraveller(s) ? ' (Traveller: exile instead)' : ' (nominated today)'}</option>)}
           </select></label>
           {nominatorId && nomineeId && <VirginNote state={state} nominatorId={nominatorId} nomineeId={nomineeId} onExecute={() => { send({ type: 'virginExecution', nominatorId, nomineeId }); setNominatorId(''); setNomineeId('') }} />}
           {nominatorId && state.seats.find((s) => s.id === nominatorId)?.reminders.some((r) => r.text === 'Cursed') && <p className="warn small">The nominator is cursed by the Witch.</p>}
@@ -1114,11 +1156,27 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
         </div>
       )}
 
+      {!active && exilable.length > 0 && (
+        <details className="card">
+          <summary>Call for an exile</summary>
+          <p className="muted small">Anyone, alive or dead, can call for a Traveller's exile at any time. Everyone may vote, dead players too, without using their ghost vote. It needs {exileThreshold(state.seats)} votes (half of all players) and doesn't count as a nomination.</p>
+          <label>Called by<select value={exileCallerId} onChange={(e) => setExileCallerId(e.target.value)}>
+            <option value="">Who calls for it?</option>
+            {state.seats.map((s) => <option key={s.id} value={s.id}>{s.name}{s.isDead ? ' (dead)' : ''}</option>)}
+          </select></label>
+          <label>Traveller<select value={exileId} onChange={(e) => setExileId(e.target.value)}>
+            <option value="">Who might be exiled?</option>
+            {exilable.map((s) => <option key={s.id} value={s.id}>{s.name} ({chName(s.characterId)})</option>)}
+          </select></label>
+          <button type="button" className="primary wide" disabled={!exileCallerId || !exileId} onClick={() => { send({ type: 'nominate', nominatorId: exileCallerId, nomineeId: exileId, isExile: true }); setExileCallerId(''); setExileId('') }}>Start the exile vote</button>
+        </details>
+      )}
+
       {today.filter((n) => n.isClosed).length > 0 && (
         <div className="card">
           <h3>Today's votes</h3>
           {today.filter((n) => n.isClosed).map((n) => (
-            <div key={n.id} className="row-between"><span>{name(n.nominatorId)} → {name(n.nomineeId)}</span><strong>{n.total}</strong></div>
+            <div key={n.id} className="row-between"><span>{name(n.nominatorId)} → {name(n.nomineeId)}{n.isExile ? ' (exile)' : ''}</span><strong>{n.total}</strong></div>
           ))}
         </div>
       )}
@@ -1156,18 +1214,18 @@ function VoteCard({ state, nominationId, send }: { state: GameState; nominationI
   const n = state.nominations.find((x) => x.id === nominationId)!
   const order = votingOrder(state.seats, n.nomineeId)
   const total = voteTotal(state, n)
-  const threshold = voteThreshold(state.seats)
+  const threshold = n.isExile ? exileThreshold(state.seats) : voteThreshold(state.seats)
   const name = (id: string) => state.seats.find((s) => s.id === id)?.name ?? '?'
   const vote = (seatId: string, i: number, isRaised: boolean) => send({ type: 'setVote', nominationId: n.id, seatId, isRaised, clockIndex: i + 1 })
 
   return (
     <div className="card vote-card">
-      <div className="eyebrow">Voting · clockwise from {name(n.nomineeId)}</div>
-      <h2>{name(n.nominatorId)} nominated {name(n.nomineeId)}</h2>
+      <div className="eyebrow">{n.isExile ? 'Exile vote · everyone may vote, ghost votes are not used' : `Voting · clockwise from ${name(n.nomineeId)}`}</div>
+      <h2>{n.isExile ? `${name(n.nominatorId)} called for ${name(n.nomineeId)}'s exile` : `${name(n.nominatorId)} nominated ${name(n.nomineeId)}`}</h2>
       <div className="tally"><strong>{total}</strong> / {threshold} needed</div>
       <div className="stack">
         {order.map((s, i) => {
-          const canVote = !s.isDead || s.hasGhostVote
+          const canVote = n.isExile || !s.isDead || s.hasGhostVote
           const isUp = !!n.votes[s.id]
           const isClock = i === n.clockIndex
           const master = s.characterId === 'butler' ? state.seats.find((x) => x.reminders.some((r) => r.text === 'Master' && r.sourceId === 'butler')) : null
@@ -1175,7 +1233,7 @@ function VoteCard({ state, nominationId, send }: { state: GameState; nominationI
           const isButlerBreaking = !!master && !isButlerFree && isUp && !n.votes[master.id]
           return (
             <div key={s.id} className={`vote-line ${isClock ? 'is-clock' : ''} ${!canVote ? 'is-dim' : ''}`}>
-              <span className="grow">{s.name}{s.isDead ? (s.hasGhostVote ? ' · ghost vote' : ' · no vote') : ''}{master ? ` · Butler (Master: ${master.name}${isButlerFree ? ', but drunk or poisoned so votes freely' : ''})` : ''}{isButlerBreaking && <span className="error"> · {master.name} isn't voting</span>}</span>
+              <span className="grow">{s.name}{s.isDead && !n.isExile ? (s.hasGhostVote ? ' · ghost vote' : ' · no vote') : ''}{master ? ` · Butler (Master: ${master.name}${isButlerFree ? ', but drunk or poisoned so votes freely' : ''})` : ''}{isButlerBreaking && <span className="error"> · {master.name} isn't voting</span>}</span>
               <button type="button" className={!isUp && n.votes[s.id] === false ? 'is-on' : ''} onClick={() => vote(s.id, i, false)} disabled={!canVote}>Down</button>
               <button type="button" className={isUp ? 'is-on primary' : ''} onClick={() => vote(s.id, i, true)} disabled={!canVote}>Hand up</button>
             </div>
@@ -1248,5 +1306,130 @@ function TruthChips({ isTrue, onChange }: { isTrue: boolean; onChange: (isTrue: 
       <button type="button" className={`chip ${isTrue ? 'is-on' : ''}`} onClick={() => onChange(true)}>True</button>
       <button type="button" className={`chip ${!isTrue ? 'is-on' : ''}`} onClick={() => onChange(false)}>False</button>
     </>
+  )
+}
+
+function AddTraveller({ state, send }: { state: GameState; send: Send }) {
+  const [name, setName] = useState('')
+  const [characterId, setCharacterId] = useState('')
+  const [alignment, setAlignment] = useState<Alignment>('good')
+  const [afterSeatId, setAfterSeatId] = useState('')
+  const editions = new Set(state.scriptCharacterIds.map((id) => BY_ID[id]?.edition))
+  const free = CHARACTERS.filter((c) => c.team === 'traveller' && !state.seats.some((s) => s.characterId === c.id))
+  const group = (label: string, list: typeof free) => list.length > 0 && <optgroup label={label}>{list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
+  const add = () => {
+    send({ type: 'addTraveller', name, characterId, alignment, afterSeatId: afterSeatId || null })
+    setName('')
+    setCharacterId('')
+  }
+  return (
+    <details className="small">
+      <summary>Add a Traveller</summary>
+      <div className="stack">
+        <p className="muted small">Travellers join late or leave early. Everyone sees their character; only you know their alignment. They are exiled rather than executed, and don't count towards the character counts or the end of the game.</p>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
+        <select value={characterId} onChange={(e) => setCharacterId(e.target.value)}>
+          <option value="">Choose a Traveller</option>
+          {group("This script's Travellers", free.filter((c) => editions.has(c.edition)))}
+          {group('Other Travellers', free.filter((c) => !editions.has(c.edition)))}
+        </select>
+        {characterId && <p className="small muted">{BY_ID[characterId].ability}</p>}
+        <AlignmentChips label="Alignment" value={alignment} onChange={setAlignment} />
+        {state.seats.length > 0 && (
+          <label>Sits after
+            <select value={afterSeatId} onChange={(e) => setAfterSeatId(e.target.value)}>
+              <option value="">The last seat</option>
+              {state.seats.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </label>
+        )}
+        <button type="button" className="primary" disabled={!name.trim() || !characterId} onClick={add}>Add {name.trim() || 'Traveller'}</button>
+        {alignment === 'evil' && state.phase !== 'lobby' && <p className="note small">An evil Traveller learns who the Demon is: tell them privately.</p>}
+      </div>
+    </details>
+  )
+}
+
+function DayTimer({ state }: { state: GameState }) {
+  const startedAt = findLast(state.messages, (m) => m.to === 'all' && m.title === 'Dawn breaks')?.createdAt
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  if (!startedAt) return null
+  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const text = seconds >= 3600 ? `${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}` : `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`
+  return (
+    <div className="day-timer">
+      <span className="eyebrow">Day {state.dayNumber} has run for</span>
+      <strong>{text}</strong>
+    </div>
+  )
+}
+
+function SpyGrimoireCard({ state, send }: { state: GameState; send: Send }) {
+  const spy = state.seats.find((s) => s.characterId === 'spy')
+  if (!spy) return null
+  const reason = unreliableReason(state, spy)
+  const overrides = state.spyView ?? {}
+  return (
+    <details className="small">
+      <summary>The Spy's Grimoire ({spy.name}{reason ? `, ${reason}` : ''})</summary>
+      <div className="stack">
+        {!reason && <p className="muted small">{spy.name} sees the true Grimoire on their phone (Town tab) at night. If they are drunk or poisoned, you can change what they see here.</p>}
+        {reason && (
+          <>
+            <p className="note small">{spy.name} is {reason}, so you can show them a false Grimoire. Changes appear on their phone straight away, at night only.</p>
+            {state.seats.map((s) => (
+              <label key={s.id} className="row">
+                <span className="grow">{s.name} <span className="muted">· really {chName(s.characterId)}</span></span>
+                <select value={overrides[s.id] ?? ''} onChange={(e) => send({ type: 'setSpyView', seatId: s.id, characterId: e.target.value || null })}>
+                  <option value="">Show the truth</option>
+                  {state.scriptCharacterIds.filter((id) => id !== s.characterId).map((id) => <option key={id} value={id}>{chName(id)}</option>)}
+                </select>
+              </label>
+            ))}
+          </>
+        )}
+        {(reason || Object.keys(overrides).length > 0) && <button type="button" onClick={() => send({ type: 'soberSpy' })}>Make {spy.name} sober and healthy, and show the true Grimoire</button>}
+      </div>
+    </details>
+  )
+}
+
+function GameSummary({ state }: { state: GameState }) {
+  return (
+    <section className="card">
+      <h3>What happened</h3>
+      {gameSummary(state).map((line) => <p key={line} className="small">{line}</p>)}
+    </section>
+  )
+}
+
+function StarPass({ state, imp, send }: { state: GameState; imp: Seat; send: Send }) {
+  const newImp = state.seats.find((s) => s.reminders.some((r) => r.text === 'New Imp'))
+  const minions = state.seats.filter((s) => !s.isDead && teamOf(s.characterId) === 'minion')
+  const reason = unreliableReason(state, imp)
+  if (newImp) return <p className="truth is-false">✓ {imp.name} dies at dawn and {newImp.name} is now the Imp. Wake them at the New Imp step.</p>
+  return (
+    <div className="note">
+      <p className="small">{imp.name} chose themself.{reason ? ` They are ${reason}, so nothing happens.` : minions.length ? ' They die, and a Minion of your choice becomes the Imp:' : ' No Minion is alive, so they just die.'}</p>
+      {!reason && (
+        <div className="row wrap">
+          {minions.map((m) => <button key={m.id} type="button" className="danger" onClick={() => send({ type: 'passDemon', fromId: imp.id, toId: m.id })}>{m.name} ({chName(m.characterId)}) becomes the Imp</button>)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AlignmentChips({ label, value, onChange }: { label: string; value: Alignment; onChange: (a: Alignment) => void }) {
+  return (
+    <div className="row">
+      <span className="small muted">{label}</span>
+      {(['good', 'evil'] as Alignment[]).map((a) => <button key={a} type="button" className={`chip ${value === a ? 'is-on' : ''}`} onClick={() => onChange(a)}>{a}</button>)}
+    </div>
   )
 }

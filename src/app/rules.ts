@@ -146,8 +146,10 @@ export function nightSteps(state: GameState): NightStep[] {
     const seats = state.seats
       .filter((s) => s.characterId === id || (s.characterId === 'drunk' && s.shownCharacterId === id))
       .filter((s) => !s.isDead || WORKS_WHEN_DEAD.includes(id) || s.reminders.some((r) => r.text === 'Has ability'))
-    if (!seats.length) continue
-    steps.push({ key: id, characterId: id, title: ch.name, instruction: text, seats, isSkipped: isFirst ? undefined : skipReason(state, id, seats) ?? undefined })
+      .filter((s) => !s.reminders.some((r) => r.text === 'New Imp'))
+    if (seats.length) steps.push({ key: id, characterId: id, title: ch.name, instruction: text, seats, isSkipped: isFirst ? undefined : skipReason(state, id, seats) ?? undefined })
+    const newImps = id === 'imp' ? state.seats.filter((s) => s.reminders.some((r) => r.text === 'New Imp')) : []
+    if (newImps.length) steps.push({ key: 'newimp', characterId: 'newimp', title: 'New Imp', instruction: 'Wake the new Imp and show them the Imp token: they are now the Demon. They do not kill tonight.', seats: newImps })
   }
   return steps
 }
@@ -399,8 +401,8 @@ export function suggest(state: GameState, step: NightStep, seat: Seat | undefine
       const fakes = shuffle(state.seats.filter((s) => s.id !== seat?.id)).slice(0, minions.length)
       return one(`Your Minions: ${fakes.map((s) => s.name).join(', ')}.\nNot in play (bluffs): ${state.bluffs.map(chName).join(', ')}.`, 'Your evil team')
     }
-    case 'spy':
-      return one(state.seats.map((s) => `${s.name}: ${chName(s.characterId)}${s.alignment !== defaultAlignment(s.characterId ?? '') ? ` (${s.alignment})` : ''}${s.isDead ? ' [dead]' : ''}${s.reminders.length ? ` · ${s.reminders.map((r) => r.text).join(', ')}` : ''}`).join('\n'), 'The Grimoire')
+    case 'newimp':
+      return one(`You are evil.\n${BY_ID.imp.ability}\nYou do not kill tonight.`, 'You are now the Imp')
     case 'godfather': {
       const outsiders = state.seats.filter((s) => teamOf(s.characterId) === 'outsider')
       return state.nightNumber <= 1 ? one(outsiders.length ? `Outsiders in play: ${outsiders.map((s) => chName(s.characterId)).join(', ')}.` : 'There are no Outsiders in play.') : []

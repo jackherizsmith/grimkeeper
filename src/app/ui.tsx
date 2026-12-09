@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import QRCode from 'qrcode'
-import { BY_ID, TEAM_LABEL, type Team } from '../shared/characters'
+import { BY_ID, ICONS, TEAM_LABEL, type Team } from '../shared/characters'
 import { DISTRIBUTION, type Action, type PlayerAction, type View } from '../shared/game'
 
 export const stTokenKey = (code: string) => `gk:st:${code}`
@@ -80,11 +80,10 @@ export function StatusDot({ status }: { status: Status }) {
 export const teamClass = (team: Team | undefined) => `team-${team ?? 'none'}`
 
 export function Token({ characterId, size = 'md', isDead, label }: { characterId: string | null; size?: 'sm' | 'md' | 'lg'; isDead?: boolean; label?: string }) {
-  const ch = characterId ? BY_ID[characterId] : null
-  const initials = ch ? ch.name.replace(/[^A-Za-z ]/g, '').split(' ').map((w) => w[0]).join('').slice(0, 2) : '?'
+  const ch = BY_ID[characterId ?? '']
   return (
     <span className={`token token-${size} ${teamClass(ch?.team)} ${isDead ? 'is-dead' : ''}`} title={ch?.name}>
-      <span className="token-initials">{label ?? initials}</span>
+      <span className={label === undefined ? 'token-icon' : 'token-initials'}>{label ?? ICONS[characterId ?? ''] ?? '?'}</span>
     </span>
   )
 }

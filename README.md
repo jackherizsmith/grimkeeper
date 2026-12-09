@@ -6,9 +6,11 @@ Live at https://grimkeeper.jackherizsmith.com (Cloudflare account "Default", pin
 
 ## Using it
 
-**Storyteller.** Sign in with Google on the home page, start a game, pick a script, type in the players' names, then generate a random setup (or assign characters by hand) and deal. The hand-out screen shows one seat's QR code at a time; each player scans theirs. From then on the Grimoire tab is the paper Grimoire: characters, reminders, deaths, the night order with suggested information, nominations and votes. The app suggests when the game may be over; you confirm it. Your games are listed on the home page and open on any device you sign in on.
+**Storyteller.** Sign in with Google on the home page, start a game, pick a script, type in the players' names, then generate a random setup (or assign characters by hand) and deal. The hand-out screen shows one seat's QR code at a time; each player scans theirs. From then on the Grimoire tab is the paper Grimoire: characters, reminders, deaths, the night order with suggested information, nominations and votes. Tap a seat for its sheet: the character's ability is at the top, and each section (Character, Reminders, Life, history, Private message, Seat) is a collapsed accordion. The Day tab runs a timer from dawn, to help timebox discussion before nominations. When the game ends, a summary of each night and day is shown to the Storyteller and every phone. The app suggests when the game may be over; you confirm it. Your games are listed on the home page and open on any device you sign in on.
 
-**Players.** No account. Scan the seat code with the phone camera. At night the phone shows your character, private information and wake prompts; by day it shows nothing that could prove who you are. When the game ends, every phone plays a "Good wins" / "Evil wins" animation, then shows every character, the Demon bluffs and what information was false and why (Town tab).
+**Players.** No account. Scan the seat code with the phone camera. At night the phone shows your character, private information and wake prompts; by day it shows nothing that could prove who you are. When the game ends, every phone plays a "Good wins" / "Evil wins" animation, then shows a summary of what happened, every character, the Demon bluffs and what information was false and why (Town tab).
+
+Each character has an emoji avatar (`ICONS` in `src/shared/characters.ts`) instead of official artwork, which we can't use.
 
 The signed-out home page shows "Are you a player?" first, with a random Trouble Brewing character card (the "Another" button cycles through all 22 without repeats, tracked per tab in `sessionStorage`), then "Are you a Storyteller?" with the sign-in button. Signed in, only the Storyteller card shows.
 
@@ -64,7 +66,11 @@ After a deploy:
 - setup matches the distribution (including Baron, Godfather, Fang Gu, Vigormortis and Sentinel), the Drunk, Lunatic, red herring and bluffs are valid
 - the night list drops the dead and never shifts mid-night, every choosing character has a working prompt, once-per-game abilities are used up
 - suggested information for a sober, healthy player is never false or blocked
-- nominations and votes follow the rules, executions kill and are recorded
+- nominations and votes follow the rules, executions kill and are recorded; nominations are refused at night and day-ability requests are refused at night
+- Travellers (at setup and joining mid-game) are public, can't be nominated, and exile votes use everyone's hand, spend no ghost votes and exile at the right threshold
+- an Imp star pass adds the New Imp step straight after the Imp, the new Imp's phone shows the Imp, and a message is drafted for them
+- only a working Spy at night gets the Grimoire on their phone, a sober Spy's is true, a drunk or poisoned Spy's shows the Storyteller's edits, and sobering them up works
+- every waiting wake prompt reaches its player's phone, and the end-of-game summary is present and well formed
 - any game that is over is flagged by the game-over check with the right winner, and nothing is suggested after the end
 
 Failures print with their seed so they can be replayed.
@@ -106,11 +112,13 @@ Google won't redirect to a LAN address, so local dev signs in without Google: `.
 Setup and information
 - Demon bluffs are good characters not in play: Townsfolk first, then Outsiders. The Drunk, Lunatic and Marionette are only used as a last resort, because nobody can claim to be them. The Drunk is shown a Townsfolk that is not in play and not a bluff.
 - Under 7 players, Minion and Demon info steps are skipped unless the Toymaker is in play.
-- Travellers are left out for now: the Storyteller can't pick one for a seat and the simulator doesn't play them. The rules still treat a Traveller seat correctly (outside the setup counts and the 2-alive rule), but there is no exile.
+- Demon bluff dropdowns only offer good characters on the script that aren't in play, shown to anyone (such as the Drunk's) or already in another bluff slot.
+- Travellers: "Add a Traveller" (Setup, or the Grimoire tab mid-game) adds a seat with a Traveller and the alignment you choose. The script's own edition's Travellers are listed first (Trouble Brewing: Thief, Bureaucrat, Gunslinger, Scapegoat, Beggar; Bad Moon Rising: Apprentice, Matron, Judge, Voudon, Bishop; Sects & Violets: Barista, Harlot, Butcher, Deviant, Bone Collector). Everyone sees a Traveller's character; only the Storyteller sees their alignment. They are outside the setup counts and the 2-alive rule. They can't be nominated: anyone, alive or dead, can call for their exile, everyone may vote (dead players too, without spending a ghost vote), and they are exiled with votes from half of all players, rounded up (`exileThreshold`). An exile isn't a nomination or an execution.
 - Suggested info is always the truth from the Grimoire. When the player is drunk, poisoned, or the Vortox is in play, the Storyteller gets a warning and edits the message before sending.
 - Info characters use structured fields (players, character, number, yes/no). The night card checks them against the Grimoire live, allowing for anything that could misregister (the Spy and Recluse, alive or dead), and every message sent is written to a Storyteller-only ledger with the truth flag and why the player was unreliable at the time.
 - Every message the Storyteller sends is logged to the ledger. Messages the app can't check are marked true by default, or false when the recipient is drunk, poisoned or otherwise unreliable; the Storyteller can flip either. The end-of-game reveal shows players these flags, so they should be right before the game ends.
-- The Spy gets a text snapshot of the Grimoire at their night step only, never a live view. A dead Spy gets no more (unless the Vigormortis kept their ability); past snapshots stay readable on their phone at night. A drunk or poisoned Spy can be shown a false Grimoire: edit the snapshot before sending.
+- The Spy sees the full Grimoire (characters, alignments where they differ from the team, reminders) on their phone's Town tab at night only; it disappears at dawn. A dead Spy loses it unless the Vigormortis kept their ability. While the Spy is drunk or poisoned, "The Spy's Grimoire" in the Storyteller's Grimoire tab lets you show a different character for any seat (`state.spyView`); a sober, healthy Spy always sees the truth. "Make them sober and healthy" removes their Drunk and Poisoned reminders and restores the true view.
+- The Ravenkeeper (and anything else that learns a chosen player's character) keeps the player they chose fixed; the Storyteller changes only the character shown, so a false answer reads "D is the Imp", not "F is the Fortune Teller".
 
 Privacy and phones
 - Seats exist only because the Storyteller typed them into the Grimoire. There is no open joining: a phone gets in only with its seat's code.
@@ -129,7 +137,7 @@ Nights
 - Once-per-game night abilities (Courtier, Professor, Seamstress, Assassin) get 'No ability' automatically when used.
 - Reminders update themselves on the server: a phone answer to a wake prompt applies the character's reminder (Poisoned, Safe, Master…) unless the actor is drunk or poisoned; short-lived reminders wear off at dawn or dusk (`REMINDER_EXPIRY`); and when a player dies or their character is changed, reminders their old ability placed on others are removed.
 - A working Demon's kill marks the target to die at dawn, unless something could stop it (Safe or Protected, a working Soldier, Mayor, Fool or Sailor, a living Tea Lady, a Fang Gu jump, choosing themselves), in which case it is logged as the Storyteller's call. A drunk or poisoned Soldier, Mayor, Fool or Sailor has no protection, so the kill is marked. A drunk or poisoned Demon's kill does nothing. Zombuul, Po, Shabaloth, Minion kills, the Sailor's target and anything else needing judgement stay manual.
-- A Demon choosing themselves is always the Storyteller's call. Only the Imp passes on: change the chosen Minion's character to the Imp in the Grimoire, which also ends their Minion ability's effects.
+- A Demon choosing themselves is the Storyteller's call. Only the Imp passes on: when a working Imp chooses themself, the Imp step offers a button per living Minion. It marks the Imp to die at dawn, makes the Minion the Imp (ending their Minion ability's effects) and inserts a "New Imp" step straight after, where you wake them and send "You are now the Imp". The Night tab keeps your place when steps are added.
 - The dead: at dawn, status reminders (Poisoned, Drunk, Safe, Protected, Mad, Cursed, Chosen, Survives execution, Cannot die) come off dead players, after night death triggers like the Ravenkeeper have resolved; Master and vote reminders stay because ghost votes still count. A dead or killed-tonight player's choice has no effect (unless the Vigormortis kept their ability), an effect on a dead target is left to the Storyteller, and a Devil's Advocate save records the execution without the death.
 - Night kills are marked "dies at dawn" and only become public when the Storyteller starts the day.
 

@@ -45,7 +45,7 @@ export const CHARACTERS: Character[] = [
   c({ id: 'recluse', name: 'Recluse', team: 'outsider', edition: 'tb', ability: 'You might register as evil, and as a Minion or Demon, even when dead.' }),
   c({ id: 'saint', name: 'Saint', team: 'outsider', edition: 'tb', ability: 'If you die by execution, your team loses.' }),
   c({ id: 'poisoner', name: 'Poisoner', team: 'minion', edition: 'tb', ability: 'Each night, choose a player: they are poisoned tonight and tomorrow day.', firstNight: 'They point at a player, who is poisoned.', otherNight: 'They point at a player, who is poisoned.', reminders: ['Poisoned'], choose: 1, effect: 'reminder', effectReminder: 'Poisoned' }),
-  c({ id: 'spy', name: 'Spy', team: 'minion', edition: 'tb', ability: 'Each night, you see the Grimoire. You might register as good, and as a Townsfolk or Outsider, even when dead.', firstNight: 'Let them look at the Grimoire.', otherNight: 'Let them look at the Grimoire.' }),
+  c({ id: 'spy', name: 'Spy', team: 'minion', edition: 'tb', ability: 'Each night, you see the Grimoire. You might register as good, and as a Townsfolk or Outsider, even when dead.', firstNight: 'Their phone shows the Grimoire (Town tab) until dawn. Wake them so they can look.', otherNight: 'Their phone shows the Grimoire (Town tab) until dawn. Wake them so they can look.' }),
   c({ id: 'scarletwoman', name: 'Scarlet Woman', team: 'minion', edition: 'tb', ability: 'If 5 or more players are alive and the Demon dies, you become the Demon. (Travellers do not count.)', otherNight: 'If they became the Demon today, show them the "You are" card and the Demon token.', reminders: ['Demon'] }),
   c({ id: 'baron', name: 'Baron', team: 'minion', edition: 'tb', ability: 'There are 2 extra Outsiders in play.', outsiderModifier: 2 }),
   c({ id: 'imp', name: 'Imp', team: 'demon', edition: 'tb', ability: 'Each night except the first, choose a player: they die. If you kill yourself this way, a Minion becomes the Imp.', otherNight: 'They point at a player, who dies. If they chose themself, wake a Minion and show them they are now the Imp.', reminders: ['Dead'], choose: 1, effect: 'kill' }),
@@ -194,3 +194,19 @@ export const TEAM_LABEL: Record<Team, string> = {
 }
 
 export const isGoodTeam = (team: Team) => team === 'townsfolk' || team === 'outsider'
+
+export const ICONS: Record<string, string> = {
+  washerwoman: '🧺', librarian: '📚', investigator: '🔍', chef: '🍲', empath: '💞', fortuneteller: '🔮', undertaker: '⚱️', monk: '📿',
+  ravenkeeper: '🐦‍⬛', virgin: '🕊️', slayer: '🏹', soldier: '🛡️', mayor: '🎖️', butler: '🛎️', drunk: '🍺', recluse: '🏚️', saint: '😇',
+  poisoner: '🧪', spy: '🕵️', scarletwoman: '💋', baron: '🎩', imp: '😈',
+  grandmother: '👵', sailor: '⚓', chambermaid: '🕯️', exorcist: '✝️', innkeeper: '🏨', gambler: '🎲', gossip: '🗣️', courtier: '🍷',
+  professor: '🧑‍🔬', minstrel: '🎻', tealady: '🫖', pacifist: '☮️', fool: '🃏', tinker: '🔧', moonchild: '🌙', goon: '🥊', lunatic: '🤪',
+  godfather: '🤵', devilsadvocate: '⚖️', assassin: '🗡️', mastermind: '🧠', zombuul: '🧟', pukka: '🐍', shabaloth: '🦑', po: '💥',
+  clockmaker: '🕰️', dreamer: '💤', snakecharmer: '🪈', mathematician: '🧮', flowergirl: '💐', towncrier: '📣', oracle: '👁️', savant: '🧑‍🏫',
+  seamstress: '🧵', philosopher: '📜', artist: '🎨', juggler: '🤹', sage: '🦉', mutant: '🧬', sweetheart: '💘', barber: '💈', klutz: '🍌',
+  eviltwin: '👥', witch: '🧙', cerenovus: '🌀', pithag: '🫕', fanggu: '🐺', vigormortis: '💀', nodashii: '🐙', vortox: '🌪️',
+  scapegoat: '🐐', gunslinger: '🔫', beggar: '🥣', bureaucrat: '📋', thief: '💎', apprentice: '🛠️', matron: '👓', judge: '🔨',
+  bishop: '⛪', voudon: '☠️', barista: '☕', harlot: '👠', butcher: '🔪', bonecollector: '🦴', deviant: '⛓️',
+  toymaker: '🧸', doomsayer: '📯', angel: '👼', buddhist: '🧘', revolutionary: '✊', fiddler: '🎼', fibbin: '🤥', sentinel: '🗼',
+  spiritofivory: '🐘', djinn: '🧞', hellslibrarian: '🤫', newimp: '😈',
+}

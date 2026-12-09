@@ -124,7 +124,7 @@ Privacy and phones
 - Seats exist only because the Storyteller typed them into the Grimoire. There is no open joining: a phone gets in only with its seat's code.
 - Seat codes are one-time claim tokens, separate from the session token. Claiming one issues a fresh session token and clears the claim, so a photographed QR is useless after use. The hand-out screen shows one code at a time and never shows the next one until the Storyteller taps for it.
 - By day a player's phone receives no character, alignment, private messages or night prompts (enforced in `playerView`, not just hidden), so nobody can prove who they are by showing their screen. Private messages sent by day arrive at nightfall; the Storyteller can show them on their own screen instead.
-- Other players' tokens on a phone's circle are blank (no seat numbers); the phone's own seat is highlighted.
+- Other players' tokens on a phone's circle are blank (no seat numbers). The circle is rotated so the phone's own seat is at the bottom, highlighted, with the seating order unchanged.
 - Day abilities use one generic form for every player ("Use an ability": players plus text), so the form itself proves nothing. It is offered by day only (night abilities go through wake prompts); "Message the Storyteller" works day and night. The Storyteller's inbox shows the true and believed character with a hint.
 - A request the server refuses gets a `rejected` reply with a reason, which the phone shows. A player can have at most 5 unhandled requests at once.
 - At night the Storyteller can wake a player on their phone for any choosing character; the choice fills the night step, and the Storyteller still decides what happens.

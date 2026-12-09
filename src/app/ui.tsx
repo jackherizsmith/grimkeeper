@@ -177,11 +177,13 @@ interface CircleSeat {
 
 export function TownCircle({ seats, onSelect, centre }: { seats: CircleSeat[]; onSelect?: (id: string) => void; centre?: ReactNode }) {
   const n = seats.length
+  const me = Math.max(0, seats.findIndex((s) => s.isMe))
+  const start = seats.some((s) => s.isMe) ? Math.PI / 2 : -Math.PI / 2
   return (
     <div className="circle">
       <div className="circle-centre">{centre}</div>
       {seats.map((seat, i) => {
-        const angle = (i / Math.max(n, 1)) * 2 * Math.PI - Math.PI / 2
+        const angle = ((i - me) / Math.max(n, 1)) * 2 * Math.PI + start
         const style = { left: `${50 + 41 * Math.cos(angle)}%`, top: `${50 + 41 * Math.sin(angle)}%` }
         return (
           <button key={seat.id} className={`seat ${seat.isMe ? 'is-me' : ''} ${seat.isDim ? 'is-dim' : ''} ${seat.isDead ? 'is-dead' : ''}`} style={style} onClick={() => onSelect?.(seat.id)} type="button">

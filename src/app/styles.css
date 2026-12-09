@@ -292,3 +292,4 @@ a.button.primary { background: var(--gold); color: var(--ink); font-weight: 600;
 .seat-ability strong { color: var(--team); }
 .seat-ability p { margin: 0.3rem 0 0; }
 details.card > summary { cursor: pointer; font-family: 'Cormorant Garamond', serif; font-weight: 700; font-size: 1.2rem; }
+.spy-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0.6rem; align-items: center; }

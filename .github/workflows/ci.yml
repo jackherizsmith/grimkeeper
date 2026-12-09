@@ -20,7 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run fallow -- --format github-annotations
+      - run: npm run fallow -- --format github-annotations --fail-on-issues
       - run: npm run simulate
       - run: npm run build
 

@@ -1383,8 +1383,8 @@ function SpyGrimoireCard({ state, send }: { state: GameState; send: Send }) {
           <>
             <p className="note small">{spy.name} is {reason}, so you can show them a false Grimoire. Changes appear on their phone straight away, at night only.</p>
             {state.seats.map((s) => (
-              <label key={s.id} className="row">
-                <span className="grow">{s.name} <span className="muted">· really {chName(s.characterId)}</span></span>
+              <label key={s.id} className="spy-row">
+                <span><strong>{s.name}</strong><br /><span className="tiny muted">really {chName(s.characterId)}</span></span>
                 <select value={overrides[s.id] ?? ''} onChange={(e) => send({ type: 'setSpyView', seatId: s.id, characterId: e.target.value || null })}>
                   <option value="">Show the truth</option>
                   {state.scriptCharacterIds.filter((id) => id !== s.characterId).map((id) => <option key={id} value={id}>{chName(id)}</option>)}

@@ -111,6 +111,7 @@ function checkState(context: string) {
       stats.spyViews++
       const lies = view.grimoire.filter((g) => g.characterId !== seat(g.id)?.characterId)
       if (lies.length && !unreliableReason(state, me)) fail('spy-false-grimoire', `${context}: a sober, healthy Spy sees a false Grimoire`)
+      if (view.grimoire.find((g) => g.id === me.id)?.marks.some((m) => /poison|drunk/i.test(m))) fail('spy-sees-own-poison', `${context}: the Spy can see they are drunk or poisoned`)
       if (view.grimoire.length !== state.seats.length) fail('spy-grimoire-seats', `${context}: the Spy's Grimoire is missing seats`)
     }
     for (const p of state.prompts) if (p.seatId === me.id && p.status === 'waiting' && p.origin === 'storyteller' && state.phase === 'night' && !view.prompts.some((x) => x.id === p.id)) fail('prompt-hidden', `${context}: a waiting wake prompt is not on the player's phone`)

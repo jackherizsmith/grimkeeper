@@ -807,10 +807,12 @@ const canSeeGrimoire = (state: GameState, seat: Seat | undefined): seat is Seat 
   !!seat && state.phase === 'night' && seat.characterId === 'spy' && (!seat.isDead || seat.reminders.some((r) => r.text === 'Has ability'))
 
 function spyGrimoire(state: GameState, spy: Seat): SpySeat[] {
-  const overrides = unreliableReason(state, spy) ? state.spyView ?? {} : {}
+  const isUnreliable = !!unreliableReason(state, spy)
+  const overrides = isUnreliable ? state.spyView ?? {} : {}
+  const isVisible = (x: Seat, text: string) => !(isUnreliable && x.id === spy.id && /poison|drunk/i.test(text))
   return state.seats.map((x) => {
     const characterId = overrides[x.id] ?? x.characterId
-    return { id: x.id, characterId, side: overrides[x.id] ? defaultAlignment(characterId ?? '') : x.alignment, isDead: x.isDead, marks: overrides[x.id] ? [] : x.reminders.map((r) => r.text) }
+    return { id: x.id, characterId, side: overrides[x.id] ? defaultAlignment(characterId ?? '') : x.alignment, isDead: x.isDead, marks: overrides[x.id] ? [] : x.reminders.map((r) => r.text).filter((text) => isVisible(x, text)) }
   })
 }
 

@@ -5,7 +5,7 @@ export interface AuthEnv {
   DEV_LOGIN?: string
 }
 
-export interface Session {
+interface Session {
   sub: string
   email: string
   name: string

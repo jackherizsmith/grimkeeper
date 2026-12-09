@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BY_ID } from '../shared/characters'
 import { votingOrder, type PlayerView, type Prompt, type PromptResponse, type PublicSeat } from '../shared/game'
-import { GLOSSARY, ScriptSheet, StatusDot, Tabs, Token, TownCircle, WinReveal, clearPlayerToken, readPlayerToken, savePlayerToken, teamClass, useGame } from './ui'
+import { GLOSSARY, Marks, ScriptSheet, StatusDot, Tabs, Token, TownCircle, WinReveal, clearPlayerToken, reminderIcon, readPlayerToken, savePlayerToken, teamClass, useGame } from './ui'
 
 type Tab = 'me' | 'town' | 'script'
 
@@ -249,7 +249,8 @@ export function Player({ code }: { code: string }) {
 
         {tab === 'town' && (
           <>
-            <TownCircle seats={circle} centre={<div className="centre-stats"><strong>{view.seats.filter((s) => !s.isDead).length}</strong><span>alive</span><small>{Math.ceil(view.seats.filter((s) => !s.isDead).length / 2)} votes to execute</small></div>} />
+            {view.grimoire && <SpyGrimoire view={view} />}
+            {!view.grimoire && <TownCircle seats={circle} centre={<div className="centre-stats"><strong>{view.seats.filter((s) => !s.isDead).length}</strong><span>alive</span><small>{Math.ceil(view.seats.filter((s) => !s.isDead).length / 2)} votes to execute</small></div>} />}
             {activeNomination && (
               <div className="card">
                 <div className="eyebrow">Vote in progress</div>
@@ -310,6 +311,12 @@ function EndReveal({ reveal, seatName }: { reveal: NonNullable<PlayerView['endRe
   )
   return (
     <>
+      {reveal.summary.length > 0 && (
+        <div className="card">
+          <h3>What happened</h3>
+          {reveal.summary.map((line) => <p key={line} className="small">{line}</p>)}
+        </div>
+      )}
       {reveal.demonBluffs.length > 0 && (
         <div className="card">
           <h3>Demon bluffs</h3>
@@ -328,4 +335,30 @@ function EndReveal({ reveal, seatName }: { reveal: NonNullable<PlayerView['endRe
       </div>
     </>
   )
+}
+
+function SpyGrimoire({ view }: { view: PlayerView }) {
+  const grimoire = view.grimoire ?? []
+  const seats = grimoire.map((g) => spyCircleSeat(view, g))
+  return (
+    <>
+      <div className="note small">You are the Spy: this is the Grimoire. It disappears at dawn.</div>
+      <TownCircle seats={seats} centre={<div className="centre-stats"><strong>{grimoire.filter((g) => !g.isDead).length}</strong><span>alive</span><small>the Grimoire</small></div>} />
+      <div className="stack small">
+        {grimoire.filter((g) => g.marks.length).map((g) => <p key={g.id} className="small"><strong>{view.seats.find((s) => s.id === g.id)?.name}</strong> {g.marks.join(', ')}</p>)}
+      </div>
+    </>
+  )
+}
+
+function spyCircleSeat(view: PlayerView, g: NonNullable<PlayerView['grimoire']>[number]) {
+  const seat = view.seats.find((s) => s.id === g.id)
+  const ch = BY_ID[g.characterId ?? '']
+  const isEvilTeam = ch?.team === 'minion' || ch?.team === 'demon'
+  const side = ch && (g.side === 'evil') !== isEvilTeam ? ` (${g.side})` : ''
+  return {
+    id: g.id, name: seat?.name ?? '?', characterId: g.characterId, isDead: g.isDead, hasGhostVote: !!seat?.hasGhostVote, isMe: g.id === view.seatId,
+    role: `${ch?.name ?? 'No character'}${side}`,
+    badge: <Marks marks={g.marks.map((text, i) => ({ key: `${i}`, icon: reminderIcon(text), label: text }))} />,
+  }
 }

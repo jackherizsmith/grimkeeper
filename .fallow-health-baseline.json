@@ -1,0 +1,328 @@
+{
+  "kind": "health",
+  "finding_counts": {
+    "scripts/simulate.ts": {
+      "complexity_critical": {
+        "count": 6
+      },
+      "crap_critical": {
+        "count": 6
+      }
+    },
+    "src/app/Player.tsx": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx": {
+      "complexity_critical": {
+        "count": 7
+      },
+      "complexity_high": {
+        "count": 1
+      },
+      "complexity_moderate": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 7
+      }
+    },
+    "src/app/rules.ts": {
+      "complexity_critical": {
+        "count": 8
+      },
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 8
+      }
+    },
+    "src/shared/game.ts": {
+      "complexity_critical": {
+        "count": 3
+      },
+      "crap_critical": {
+        "count": 3
+      }
+    },
+    "src/worker/auth.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/worker/index.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    }
+  },
+  "identity_finding_counts": {
+    "scripts/simulate.ts\u0000changeCharacters": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "scripts/simulate.ts\u0000checkSetup": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "scripts/simulate.ts\u0000checkState": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "scripts/simulate.ts\u0000runDay": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "scripts/simulate.ts\u0000runGame": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "scripts/simulate.ts\u0000runNight": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Player.tsx\u0000Player": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Player.tsx\u0000PromptForm": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000<arrow>": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000DayTab": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000DraftCard": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000HandOut": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000RequestCard": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000SeatSheet": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000StepCard": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000Storyteller": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/Storyteller.tsx\u0000body": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000checkInfo": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000choiceHint": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000gameOverCheck": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000generateSetup": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000nightSteps": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000renderInfo": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000skipReason": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000suggest": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/app/rules.ts\u0000trueFields": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/shared/game.ts\u0000applyChoiceEffect": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/shared/game.ts\u0000reduce": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/shared/game.ts\u0000reducePlayer": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/worker/auth.ts\u0000handleAuth": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/worker/index.ts\u0000fetch": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    }
+  },
+  "runtime_coverage_findings": [],
+  "target_keys": [
+    "scripts/simulate.ts:churn+complexity",
+    "src/app/rules.ts:complexity",
+    "src/app/ui.tsx:high impact",
+    "src/shared/game.ts:high impact",
+    "src/app/Storyteller.tsx:complexity",
+    "src/app/Player.tsx:complexity",
+    "src/worker/index.ts:complexity"
+  ],
+  "file_lines_categories": true
+}

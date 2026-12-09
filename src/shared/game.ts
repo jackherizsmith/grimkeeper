@@ -1,7 +1,7 @@
 import { BY_ID, isGoodTeam, type Team } from './characters'
 
 export type Alignment = 'good' | 'evil'
-export type Phase = 'lobby' | 'night' | 'day' | 'ended'
+type Phase = 'lobby' | 'night' | 'day' | 'ended'
 
 export interface Reminder {
   id: string
@@ -20,14 +20,14 @@ export interface Seat {
   alignment: Alignment
   shownAlignment: Alignment
   isDead: boolean
-  deathCause?: 'executed' | 'killed' | null
+  deathCause?: 'executed' | 'killed' | 'exiled' | null
   deathAt?: string | null
   hasGhostVote: boolean
   diesAtDawn: boolean
   reminders: Reminder[]
 }
 
-export interface Message {
+interface Message {
   id: string
   to: string
   at: string
@@ -65,7 +65,7 @@ export interface Prompt {
 
 export type PromptSpec = Omit<Prompt, 'id' | 'origin' | 'at' | 'night' | 'status' | 'response' | 'createdAt'>
 
-export interface LedgerEntry {
+interface LedgerEntry {
   id: string
   at: string
   night: number
@@ -79,9 +79,9 @@ export interface LedgerEntry {
   createdAt: number
 }
 
-export type LedgerInput = Pick<LedgerEntry, 'seatId' | 'characterId' | 'kind' | 'text' | 'choice' | 'isTrue' | 'unreliable'>
+type LedgerInput = Pick<LedgerEntry, 'seatId' | 'characterId' | 'kind' | 'text' | 'choice' | 'isTrue' | 'unreliable'>
 
-export interface Nomination {
+interface Nomination {
   id: string
   day: number
   nominatorId: string
@@ -90,6 +90,7 @@ export interface Nomination {
   clockIndex: number
   isClosed: boolean
   total: number | null
+  isExile?: boolean
 }
 
 export interface GameState {
@@ -115,6 +116,7 @@ export interface GameState {
   toymakerSkips: number
   prompts: Prompt[]
   ledger: LedgerEntry[]
+  spyView?: Record<string, string>
 }
 
 export type Action =
@@ -139,7 +141,11 @@ export type Action =
   | { type: 'sendMessage'; to: string[]; title: string; body: string }
   | { type: 'startDay' }
   | { type: 'startNight' }
-  | { type: 'nominate'; nominatorId: string; nomineeId: string }
+  | { type: 'nominate'; nominatorId: string; nomineeId: string; isExile?: boolean }
+  | { type: 'addTraveller'; name: string; characterId: string; alignment: Alignment; afterSeatId: string | null }
+  | { type: 'passDemon'; fromId: string; toId: string }
+  | { type: 'setSpyView'; seatId: string; characterId: string | null }
+  | { type: 'soberSpy' }
   | { type: 'virginExecution'; nominatorId: string; nomineeId: string }
   | { type: 'setVote'; nominationId: string; seatId: string; isRaised: boolean; clockIndex: number }
   | { type: 'closeVote'; nominationId: string }
@@ -169,7 +175,7 @@ export const newToken = () => randomHex(16)
 
 export const teamOf = (characterId: string | null): Team | null => (characterId ? BY_ID[characterId]?.team ?? null : null)
 export const isTraveller = (seat: Seat) => teamOf(seat.characterId) === 'traveller'
-export const nonTravellerCount = (seats: Seat[]) => seats.filter((s) => !isTraveller(s)).length
+const nonTravellerCount = (seats: Seat[]) => seats.filter((s) => !isTraveller(s)).length
 
 export const hasEvilStartingInfo = (state: Pick<GameState, 'seats' | 'fabledIds'>) =>
   nonTravellerCount(state.seats) >= 7 || state.fabledIds.includes('toymaker')
@@ -182,25 +188,26 @@ export function newGame(code: string): GameState {
   }
 }
 
-export function newSeat(name: string): Seat {
+function newSeat(name: string): Seat {
   return {
     id: newId(), name: name.trim().slice(0, 24) || 'Player', token: newToken(), claimToken: newToken(), hasDevice: false, characterId: null, shownCharacterId: null,
     alignment: 'good', shownAlignment: 'good', isDead: false, hasGhostVote: true, diesAtDawn: false, reminders: [],
   }
 }
 
-export const timeLabel = (state: GameState) =>
+const timeLabel = (state: GameState) =>
   state.phase === 'night' ? `Night ${state.nightNumber}` : state.phase === 'day' ? `Day ${state.dayNumber}` : state.phase === 'ended' ? 'Game over' : 'Setup'
 
 export const defaultAlignment = (characterId: string): Alignment => (isGoodTeam(BY_ID[characterId]?.team ?? 'townsfolk') ? 'good' : 'evil')
 
-export function voteWeight(seat: Seat) {
+function voteWeight(seat: Seat) {
   if (seat.reminders.some((r) => r.text === 'Negative vote')) return -1
   if (seat.reminders.some((r) => r.text === '3 votes')) return 3
   return 1
 }
 
 export function voteTotal(state: GameState, nomination: Nomination) {
+  if (nomination.isExile) return state.seats.filter((seat) => nomination.votes[seat.id]).length
   return state.seats.reduce((sum, seat) => {
     if (!nomination.votes[seat.id]) return sum
     if (seat.isDead && !seat.hasGhostVote) return sum
@@ -210,9 +217,10 @@ export function voteTotal(state: GameState, nomination: Nomination) {
 
 export const aliveCount = (seats: Seat[]) => seats.filter((s) => !s.isDead).length
 export const voteThreshold = (seats: Seat[]) => Math.ceil(aliveCount(seats) / 2)
+export const exileThreshold = (seats: Seat[]) => Math.ceil(seats.length / 2)
 
 export function onTheBlock(state: GameState): { seatId: string; total: number } | null {
-  const today = state.nominations.filter((n) => n.day === state.dayNumber && n.isClosed && n.total !== null)
+  const today = state.nominations.filter((n) => n.day === state.dayNumber && n.isClosed && n.total !== null && !n.isExile)
   const threshold = voteThreshold(state.seats)
   let best: { seatId: string; total: number } | null = null
   let isTied = false
@@ -240,7 +248,7 @@ export function unreliableReason(state: GameState, seat: Seat): string | null {
 const REMINDER_EXPIRY: Record<string, 'dawn' | 'dusk'> = {
   'monk:Safe': 'dawn', 'innkeeper:Protected': 'dawn',
   'poisoner:Poisoned': 'dusk', 'innkeeper:Drunk': 'dusk', 'sailor:Drunk': 'dusk', 'exorcist:Chosen': 'dusk', 'minstrel:Everyone drunk': 'dusk',
-  'devilsadvocate:Survives execution': 'dusk', 'witch:Cursed': 'dusk', 'cerenovus:Mad': 'dusk', 'butler:Master': 'dusk', 'bureaucrat:3 votes': 'dusk', 'thief:Negative vote': 'dusk',
+  'devilsadvocate:Survives execution': 'dusk', 'witch:Cursed': 'dusk', 'cerenovus:Mad': 'dusk', 'butler:Master': 'dusk', 'imp:New Imp': 'dawn', 'bureaucrat:3 votes': 'dusk', 'thief:Negative vote': 'dusk',
 }
 const STATUS_REMINDER = /poison|drunk|^safe$|protected|^mad$|cursed|chosen|survives execution|cannot die/i
 
@@ -355,7 +363,7 @@ function applyChoiceEffect(s: GameState, actor: Seat, prompt: Prompt) {
 }
 
 export function nominationRules(state: GameState) {
-  const today = state.nominations.filter((n) => n.day === state.dayNumber)
+  const today = state.nominations.filter((n) => n.day === state.dayNumber && !n.isExile)
   const hasExecutedToday = state.executions.some((e) => e.day === state.dayNumber && e.seatId)
   const canNominate = (seatId: string) => {
     const seat = state.seats.find((s) => s.id === seatId)
@@ -363,8 +371,10 @@ export function nominationRules(state: GameState) {
     const count = today.filter((n) => n.nominatorId === seatId).length
     return count === 0 || (seat.characterId === 'butcher' && hasExecutedToday && count === 1)
   }
-  const canBeNominated = (seatId: string) => state.seats.some((s) => s.id === seatId) && !today.some((n) => n.nomineeId === seatId)
-  return { canNominate, canBeNominated }
+  const canBeNominated = (seatId: string) => state.seats.some((s) => s.id === seatId && !isTraveller(s)) && !today.some((n) => n.nomineeId === seatId)
+  const exiles = state.nominations.filter((n) => n.day === state.dayNumber && n.isExile)
+  const canBeExiled = (seatId: string) => state.seats.some((s) => s.id === seatId && isTraveller(s) && !s.isDead) && !exiles.some((n) => n.nomineeId === seatId)
+  return { canNominate, canBeNominated, canBeExiled }
 }
 
 export function votingOrder<T extends { id: string }>(seats: T[], nomineeId: string) {
@@ -555,7 +565,14 @@ export function reduce(state: GameState, action: Action): GameState {
       s.messages.push(message(s, 'all', 'Night falls', 'Close your eyes.'))
       break
     case 'nominate': {
-      const { canNominate, canBeNominated } = nominationRules(s)
+      if (s.phase !== 'day') break
+      const { canNominate, canBeNominated, canBeExiled } = nominationRules(s)
+      if (action.isExile) {
+        if (!seat(action.nominatorId) || !canBeExiled(action.nomineeId)) break
+        s.nominations.push({ id: newId(), day: s.dayNumber, nominatorId: action.nominatorId, nomineeId: action.nomineeId, votes: {}, clockIndex: 0, isClosed: false, total: null, isExile: true })
+        log(s, `${seat(action.nominatorId)?.name} called for ${seat(action.nomineeId)?.name}'s exile`)
+        break
+      }
       if (!canNominate(action.nominatorId) || !canBeNominated(action.nomineeId)) break
       s.nominations.push({ id: newId(), day: s.dayNumber, nominatorId: action.nominatorId, nomineeId: action.nomineeId, votes: {}, clockIndex: 0, isClosed: false, total: null })
       log(s, `${seat(action.nominatorId)?.name} nominated ${seat(action.nomineeId)?.name}`)
@@ -587,6 +604,20 @@ export function reduce(state: GameState, action: Action): GameState {
       if (!n || n.isClosed) break
       n.total = voteTotal(s, n)
       n.isClosed = true
+      if (n.isExile) {
+        const x = seat(n.nomineeId)
+        const isExiled = !!x && !x.isDead && n.total >= exileThreshold(s.seats)
+        if (x && isExiled) {
+          x.isDead = true
+          x.deathCause = 'exiled'
+          x.deathAt = timeLabel(s)
+          clearAbilityEffects(s, x)
+        }
+        const body = `${x?.name} ${isExiled ? 'has been exiled' : 'is not exiled'} (${n.total} of ${exileThreshold(s.seats)} needed).`
+        s.messages.push(message(s, 'all', 'Exile', body))
+        log(s, body)
+        break
+      }
       for (const x of s.seats) if (x.isDead && n.votes[x.id] && x.hasGhostVote) x.hasGhostVote = false
       log(s, `Vote on ${seat(n.nomineeId)?.name}: ${n.total}`)
       break
@@ -611,6 +642,49 @@ export function reduce(state: GameState, action: Action): GameState {
     }
     case 'setNotes':
       s.stNotes = action.stNotes
+      break
+    case 'addTraveller': {
+      if (s.phase === 'ended' || teamOf(action.characterId) !== 'traveller') break
+      const x = newSeat(action.name)
+      x.characterId = action.characterId
+      x.shownCharacterId = action.characterId
+      x.alignment = action.alignment
+      x.shownAlignment = action.alignment
+      const after = s.seats.findIndex((y) => y.id === action.afterSeatId)
+      s.seats.splice(after < 0 ? s.seats.length : after + 1, 0, x)
+      if (s.phase !== 'lobby') {
+        const m = youAreMessage(s, x, false)
+        if (m) s.messages.push(m)
+      }
+      log(s, `${x.name} joined as the ${BY_ID[action.characterId]?.name} (${action.alignment})`)
+      break
+    }
+    case 'passDemon': {
+      const from = seat(action.fromId)
+      const to = seat(action.toId)
+      if (s.phase !== 'night' || !from || !to || from.id === to.id || to.isDead) break
+      markKill(from, 'imp')
+      clearAbilityEffects(s, to)
+      to.characterId = 'imp'
+      to.shownCharacterId = 'imp'
+      to.alignment = 'evil'
+      to.shownAlignment = 'evil'
+      to.reminders.push({ id: newId(), text: 'New Imp', sourceId: 'imp' })
+      log(s, `${from.name} killed themself: ${to.name} is now the Imp`)
+      break
+    }
+    case 'setSpyView':
+      s.spyView ??= {}
+      if (action.characterId) s.spyView[action.seatId] = action.characterId
+      else delete s.spyView[action.seatId]
+      break
+    case 'soberSpy':
+      for (const x of s.seats.filter((y) => y.characterId === 'spy')) {
+        const cleared = x.reminders.filter((r) => /poison|drunk/i.test(r.text))
+        x.reminders = x.reminders.filter((r) => !cleared.includes(r))
+        if (cleared.length) log(s, `${x.name}: ${cleared.map((r) => r.text).join(', ')} removed`)
+      }
+      s.spyView = {}
       break
     case 'toymakerSkip':
       s.toymakerSkips += 1
@@ -717,7 +791,69 @@ export interface PlayerView {
   executions: GameState['executions']
   winner: Alignment | null
   prompts: Prompt[]
-  endReveal: { demonBluffs: string[]; infoGiven: Pick<LedgerEntry, 'id' | 'night' | 'seatId' | 'characterId' | 'text' | 'isTrue' | 'unreliable'>[] } | null
+  grimoire: SpySeat[] | null
+  endReveal: { summary: string[]; demonBluffs: string[]; infoGiven: Pick<LedgerEntry, 'id' | 'night' | 'seatId' | 'characterId' | 'text' | 'isTrue' | 'unreliable'>[] } | null
+}
+
+interface SpySeat {
+  id: string
+  characterId: string | null
+  side: Alignment
+  isDead: boolean
+  marks: string[]
+}
+
+const canSeeGrimoire = (state: GameState, seat: Seat | undefined): seat is Seat =>
+  !!seat && state.phase === 'night' && seat.characterId === 'spy' && (!seat.isDead || seat.reminders.some((r) => r.text === 'Has ability'))
+
+function spyGrimoire(state: GameState, spy: Seat): SpySeat[] {
+  const isUnreliable = !!unreliableReason(state, spy)
+  const overrides = isUnreliable ? state.spyView ?? {} : {}
+  const isVisible = (x: Seat, text: string) => !(isUnreliable && x.id === spy.id && /poison|drunk/i.test(text))
+  return state.seats.map((x) => {
+    const characterId = overrides[x.id] ?? x.characterId
+    return { id: x.id, characterId, side: overrides[x.id] ? defaultAlignment(characterId ?? '') : x.alignment, isDead: x.isDead, marks: overrides[x.id] ? [] : x.reminders.map((r) => r.text).filter((text) => isVisible(x, text)) }
+  })
+}
+
+const summaryName = (state: GameState, id: string | null | undefined) => {
+  const x = state.seats.find((y) => y.id === id)
+  return x ? `${x.name} (${BY_ID[x.characterId ?? '']?.name ?? 'no character'})` : 'A player who left'
+}
+
+const summaryChanges = (state: GameState, at: string) => state.log.filter((l) => l.at === at && /set to|is now the|joined as/.test(l.text)).map((l) => l.text)
+
+const killedAt = (state: GameState, at: string) => state.seats.filter((x) => x.deathAt === at && x.deathCause === 'killed').map((x) => summaryName(state, x.id))
+
+function nightSummary(state: GameState, i: number) {
+  const killed = killedAt(state, `Night ${i}`)
+  const deaths = killed.length ? `${killed.join(', ')} died.` : i > 1 ? 'Nobody died.' : ''
+  const events = [...summaryChanges(state, `Night ${i}`), deaths].filter(Boolean)
+  return events.length ? `Night ${i}: ${events.join(' ')}` : null
+}
+
+function voteSummary(state: GameState, n: Nomination) {
+  const isExiled = state.seats.some((x) => x.id === n.nomineeId && x.deathCause === 'exiled')
+  const outcome = !n.isExile ? '' : isExiled ? ', exiled' : ', not exiled'
+  return `${summaryName(state, n.nominatorId)} ${n.isExile ? 'called for the exile of' : 'nominated'} ${summaryName(state, n.nomineeId)}: ${n.total ?? 0} votes${outcome}.`
+}
+
+function daySummary(state: GameState, i: number) {
+  const votes = state.nominations.filter((n) => n.day === i && n.isClosed).map((n) => voteSummary(state, n))
+  const deaths = killedAt(state, `Day ${i}`).map((x) => `${x} died.`)
+  const execution = state.executions.filter((e) => e.day === i).at(-1)
+  const verdict = execution ? (execution.seatId ? `${summaryName(state, execution.seatId)} was executed.` : 'Nobody was executed.') : ''
+  const events = [...votes, ...deaths, ...summaryChanges(state, `Day ${i}`), verdict].filter(Boolean)
+  return `Day ${i}: ${events.join(' ') || 'No nominations.'}`
+}
+
+export function gameSummary(state: GameState): string[] {
+  const lines: (string | null)[] = []
+  for (let i = 1; i <= Math.max(state.nightNumber, state.dayNumber); i++) lines.push(nightSummary(state, i), i <= state.dayNumber ? daySummary(state, i) : null)
+  const demons = state.seats.filter((x) => teamOf(x.characterId) === 'demon').map((x) => summaryName(state, x.id))
+  if (demons.length) lines.push(`The Demon: ${demons.join(', ')}.`)
+  if (state.winner) lines.push(`${state.winner === 'good' ? 'Good' : 'Evil'} wins.`)
+  return lines.filter((l): l is string => !!l)
 }
 
 export interface StView {
@@ -755,8 +891,10 @@ export function playerView(state: GameState, seatId: string): PlayerView {
       .filter((p) => p.seatId === seatId && p.status !== 'cancelled' && (!isHidden || p.origin === 'player'))
       .map((p) => (p.origin === 'player' ? { ...p, characterId: '' } : p))
       .slice(-10),
+    grimoire: canSeeGrimoire(state, me) ? spyGrimoire(state, me) : null,
     endReveal: isEnded
       ? {
+          summary: gameSummary(state),
           demonBluffs: state.bluffs,
           infoGiven: state.ledger.filter((e) => e.kind === 'info').map(({ id, night, seatId, characterId, text, isTrue, unreliable }) => ({ id, night, seatId, characterId, text, isTrue, unreliable })),
         }

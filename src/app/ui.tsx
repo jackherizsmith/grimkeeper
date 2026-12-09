@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import QRCode from 'qrcode'
-import { BY_ID, TEAM_LABEL, type Team } from '../shared/characters'
+import { BY_ID, ICONS, TEAM_LABEL, type Team } from '../shared/characters'
 import { DISTRIBUTION, type Action, type PlayerAction, type View } from '../shared/game'
 
 export const stTokenKey = (code: string) => `gk:st:${code}`
-export const playerTokenKey = (code: string) => `gk:player:${code}`
+const playerTokenKey = (code: string) => `gk:player:${code}`
 export const readPlayerToken = (code: string) => sessionStorage.getItem(playerTokenKey(code)) ?? localStorage.getItem(playerTokenKey(code))
 export const savePlayerToken = (code: string, token: string) => {
   sessionStorage.setItem(playerTokenKey(code), token)
@@ -15,7 +15,7 @@ export const clearPlayerToken = (code: string) => {
   localStorage.removeItem(playerTokenKey(code))
 }
 
-export type Status = 'connecting' | 'open' | 'closed' | 'kicked' | 'missing'
+type Status = 'connecting' | 'open' | 'closed' | 'kicked' | 'missing'
 
 export function useGame<T extends View>(code: string, token: string | null) {
   const [view, setView] = useState<T | null>(null)
@@ -80,16 +80,15 @@ export function StatusDot({ status }: { status: Status }) {
 export const teamClass = (team: Team | undefined) => `team-${team ?? 'none'}`
 
 export function Token({ characterId, size = 'md', isDead, label }: { characterId: string | null; size?: 'sm' | 'md' | 'lg'; isDead?: boolean; label?: string }) {
-  const ch = characterId ? BY_ID[characterId] : null
-  const initials = ch ? ch.name.replace(/[^A-Za-z ]/g, '').split(' ').map((w) => w[0]).join('').slice(0, 2) : '?'
+  const ch = BY_ID[characterId ?? '']
   return (
     <span className={`token token-${size} ${teamClass(ch?.team)} ${isDead ? 'is-dead' : ''}`} title={ch?.name}>
-      <span className="token-initials">{label ?? initials}</span>
+      <span className={label === undefined ? 'token-icon' : 'token-initials'}>{label ?? ICONS[characterId ?? ''] ?? '?'}</span>
     </span>
   )
 }
 
-export function CharacterLine({ characterId, children }: { characterId: string; children?: ReactNode }) {
+function CharacterLine({ characterId, children }: { characterId: string; children?: ReactNode }) {
   const ch = BY_ID[characterId]
   if (!ch) return null
   return (
@@ -162,7 +161,7 @@ export function Marks({ marks, max = 4 }: { marks: Mark[]; max?: number }) {
   )
 }
 
-export interface CircleSeat {
+interface CircleSeat {
   id: string
   name: string
   characterId: string | null
@@ -178,11 +177,13 @@ export interface CircleSeat {
 
 export function TownCircle({ seats, onSelect, centre }: { seats: CircleSeat[]; onSelect?: (id: string) => void; centre?: ReactNode }) {
   const n = seats.length
+  const me = Math.max(0, seats.findIndex((s) => s.isMe))
+  const start = seats.some((s) => s.isMe) ? Math.PI / 2 : -Math.PI / 2
   return (
     <div className="circle">
       <div className="circle-centre">{centre}</div>
       {seats.map((seat, i) => {
-        const angle = (i / Math.max(n, 1)) * 2 * Math.PI - Math.PI / 2
+        const angle = ((i - me) / Math.max(n, 1)) * 2 * Math.PI + start
         const style = { left: `${50 + 41 * Math.cos(angle)}%`, top: `${50 + 41 * Math.sin(angle)}%` }
         return (
           <button key={seat.id} className={`seat ${seat.isMe ? 'is-me' : ''} ${seat.isDim ? 'is-dim' : ''} ${seat.isDead ? 'is-dead' : ''}`} style={style} onClick={() => onSelect?.(seat.id)} type="button">

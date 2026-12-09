@@ -18,7 +18,7 @@ type Action = import('../src/shared/game').Action
 type PlayerAction = import('../src/shared/game').PlayerAction
 type PromptResponse = import('../src/shared/game').PromptResponse
 
-const { newGame, reduce, reducePlayer, playerView, nominationRules, onTheBlock, voteThreshold, teamOf, unreliableReason, DISTRIBUTION } = game
+const { newGame, reduce, reducePlayer, playerView, nominationRules, onTheBlock, voteThreshold, exileThreshold, teamOf, unreliableReason, DISTRIBUTION } = game
 const { generateSetup, nightSteps, promptSpecFor, suggest, checkInfo, infoCheck, gameOverCheck } = rules
 
 const NAMES = ['Ana', 'Ben', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kit', 'Lu', 'Max', 'Ned', 'Oli', 'Pip', 'Quin', 'Ray', 'Sam', 'Tom']
@@ -37,7 +37,7 @@ const fail = (key: string, message: string) => {
 }
 
 let state: GameState
-const stats = { nights: 0, days: 0, prompts: 0, infoChecked: 0, falseForUnreliable: 0, nominations: 0, executions: 0, deaths: 0, autoResolved: 0, requests: 0, over: 0, suggestedOver: 0 }
+const stats = { nights: 0, days: 0, prompts: 0, infoChecked: 0, falseForUnreliable: 0, nominations: 0, executions: 0, deaths: 0, autoResolved: 0, requests: 0, over: 0, suggestedOver: 0, travellers: 0, exiles: 0, exiled: 0, starPasses: 0, spyViews: 0, spyLies: 0 }
 const act = (action: Action) => {
   try {
     state = reduce(state, action)
@@ -104,6 +104,19 @@ function checkState(context: string) {
       if (view.prompts.some((p) => p.origin !== 'player' || p.characterId)) fail('day-prompt', `${context}: night prompt or character id shown by day`)
     }
     if (state.phase === 'night' && view.me.characterId !== me.shownCharacterId) fail('night-identity', `${context}: player sees a character other than their shown one`)
+    const canSpy = state.phase === 'night' && me.characterId === 'spy' && (!me.isDead || me.reminders.some((r) => r.text === 'Has ability'))
+    if (view.grimoire && !canSpy) fail('leak-grimoire', `${context}: the Grimoire reached a player who is not a working Spy at night (${me.characterId}, ${state.phase})`)
+    if (canSpy && !view.grimoire) fail('spy-no-grimoire', `${context}: the Spy cannot see the Grimoire at night`)
+    if (view.grimoire) {
+      stats.spyViews++
+      const lies = view.grimoire.filter((g) => g.characterId !== seat(g.id)?.characterId)
+      if (lies.length && !unreliableReason(state, me)) fail('spy-false-grimoire', `${context}: a sober, healthy Spy sees a false Grimoire`)
+      if (view.grimoire.find((g) => g.id === me.id)?.marks.some((m) => /poison|drunk/i.test(m))) fail('spy-sees-own-poison', `${context}: the Spy can see they are drunk or poisoned`)
+      if (view.grimoire.length !== state.seats.length) fail('spy-grimoire-seats', `${context}: the Spy's Grimoire is missing seats`)
+    }
+    for (const p of state.prompts) if (p.seatId === me.id && p.status === 'waiting' && p.origin === 'storyteller' && state.phase === 'night' && !view.prompts.some((x) => x.id === p.id)) fail('prompt-hidden', `${context}: a waiting wake prompt is not on the player's phone`)
+    for (const s of state.seats) if (teamOf(s.characterId) === 'traveller' && view.seats.find((x) => x.id === s.id)?.travellerId !== s.characterId) fail('traveller-hidden', `${context}: a Traveller's character is not public`)
+    if (view.endReveal && (!view.endReveal.summary.length || view.endReveal.summary.some((l) => /undefined|NaN|someone/.test(l)))) fail('end-summary', `${context}: bad game summary: ${view.endReveal.summary.join(' | ')}`)
   }
 }
 
@@ -153,7 +166,14 @@ function answer(spec: { choosePlayers: number; chooseCharacters: number; charact
 
 function runNight() {
   stats.nights++
-  const steps = nightSteps(state)
+  const sleeper = sample(alive())
+  if (sleeper) {
+    if (play(sleeper.id, { type: 'request', kind: 'ability', response: { playerIds: [sleeper.id], characterIds: [], text: 'sim' } })) fail('night-ability-request', 'night: a day-ability request was accepted at night')
+    const nightNomination = state.nominations.length
+    act({ type: 'nominate', nominatorId: sleeper.id, nomineeId: sleeper.id })
+    if (state.nominations.length !== nightNomination) fail('night-nomination', 'night: a nomination was accepted at night')
+  }
+  let steps = nightSteps(state)
   for (const step of steps) {
     for (const s of step.seats) {
       const isSpecial = !BY_ID[step.characterId]
@@ -190,11 +210,35 @@ function runNight() {
         if (!spec.canChooseSelf && picks.includes(actor.id)) fail(`self-pick:${step.characterId}`, `prompt: ${step.characterId} chose themselves though they cannot`)
         if (['courtier', 'professor', 'seamstress', 'assassin'].includes(step.key) && (picks.length || chars.length) && !seat(actor.id)?.reminders.some((r) => r.text === 'No ability')) fail(`once-not-used:${step.key}`, `prompt: ${step.key} used their ability but was not marked No ability`)
         const ch = BY_ID[step.characterId]
+        const minion = sample(alive().filter((s) => teamOf(s.characterId) === 'minion'))
+        if (step.characterId === 'imp' && picks.includes(actor.id) && minion && !unreliableReason(state, actor) && !actor.isDead) {
+          act({ type: 'passDemon', fromId: actor.id, toId: minion.id })
+          stats.starPasses++
+          steps = nightSteps(state)
+          i = steps.findIndex((s) => s.key === 'imp')
+          if (steps[i + 1]?.key !== 'newimp' || steps[i + 1].seats[0]?.id !== minion.id) fail('star-pass-step', 'star pass: no New Imp step straight after the Imp')
+          if (!seat(actor.id)?.diesAtDawn) fail('star-pass-death', 'star pass: the old Imp is not dying at dawn')
+          if (playerView(state, minion.id).me.characterId !== 'imp') fail('star-pass-view', 'star pass: the new Imp does not see the Imp on their phone')
+          if (!suggest(state, steps[i + 1], seat(minion.id), []).some((d) => d.to.includes(minion.id))) fail('star-pass-message', 'star pass: no message drafted for the new Imp')
+          continue
+        }
         if (ch?.effect === 'kill' && answered?.status === 'answered' && picks.length && Math.random() < 0.7) {
           for (const id of picks) if (!seat(id)?.isDead) act({ type: 'setDiesAtDawn', seatId: id, diesAtDawn: true, killerId: step.characterId })
         }
       } else if (BY_ID[step.characterId]?.choose) {
         fail(`no-spec:${step.characterId}`, `prompt: ${step.characterId} chooses but has no wake prompt`)
+      }
+      if (step.characterId === 'spy' && !unreliableReason(state, actor) && Math.random() < 0.3) act({ type: 'addReminder', seatId: actor.id, text: 'Poisoned', sourceId: 'storyteller' })
+      if (step.characterId === 'spy' && unreliableReason(state, seat(actor.id)!) && Math.random() < 0.7) {
+        const victim = sample(state.seats)!
+        const lie = sample(state.scriptCharacterIds.filter((id) => id !== victim.characterId))!
+        act({ type: 'setSpyView', seatId: victim.id, characterId: lie })
+        stats.spyLies++
+        if (playerView(state, actor.id).grimoire?.find((g) => g.id === victim.id)?.characterId !== lie) fail('spy-lie', 'spy: an edit to the drunk or poisoned Spy\'s Grimoire did not reach them')
+        if (Math.random() < 0.5) {
+          act({ type: 'soberSpy' })
+          if (unreliableReason(state, seat(actor.id)!)?.match(/poison|drunk/i)) fail('spy-sober', 'spy: Sober up left the Spy drunk or poisoned')
+        }
       }
       const drafts = suggest(state, step, actor, picks, chars)
       for (const d of drafts) {
@@ -256,8 +300,38 @@ function runDay() {
     if ((closed.total ?? 0) > max) fail('vote-total', `day: vote total ${closed.total} exceeds possible ${max}`)
     for (const id of ghostBefore) if (closed.votes[id] && seat(id)?.hasGhostVote) fail('ghost-vote', 'day: ghost vote not spent after voting')
   }
+  const notTraveller = sample(alive().filter((s) => teamOf(s.characterId) !== 'traveller'))
+  if (notTraveller) {
+    const before = state.nominations.length
+    act({ type: 'nominate', nominatorId: notTraveller.id, nomineeId: notTraveller.id, isExile: true })
+    if (state.nominations.length !== before) fail('exile-non-traveller', 'day: an exile was called on a non-Traveller')
+  }
+  const traveller = sample(alive().filter((s) => teamOf(s.characterId) === 'traveller'))
+  if (traveller && Math.random() < 0.5) {
+    const caller = sample(state.seats)!
+    const nominatedBefore = nominationRules(state).canNominate(caller.id)
+    act({ type: 'nominate', nominatorId: caller.id, nomineeId: traveller.id, isExile: true })
+    const n = state.nominations.at(-1)
+    if (!n?.isExile || n.nomineeId !== traveller.id) fail('exile-refused', 'day: an exile call on a living Traveller was refused')
+    else {
+      stats.exiles++
+      if (nominationRules(state).canNominate(caller.id) !== nominatedBefore) fail('exile-uses-nomination', 'day: calling for an exile used up a nomination')
+      for (const voter of state.seats) if (Math.random() < 0.6) act({ type: 'setVote', nominationId: n.id, seatId: voter.id, isRaised: true, clockIndex: 0 })
+      const ghosts = state.seats.filter((s) => s.isDead && s.hasGhostVote).map((s) => s.id)
+      act({ type: 'closeVote', nominationId: n.id })
+      const closed = state.nominations.find((x) => x.id === n.id)!
+      const raised = Object.values(closed.votes).filter(Boolean).length
+      if (closed.total !== raised) fail('exile-total', `day: exile total ${closed.total} is not the ${raised} raised hands`)
+      for (const id of ghosts) if (!seat(id)?.hasGhostVote) fail('exile-ghost', 'day: an exile vote used up a ghost vote')
+      const after = seat(traveller.id)!
+      const shouldGo = raised >= exileThreshold(state.seats)
+      if (shouldGo !== (after.isDead && after.deathCause === 'exiled')) fail('exile-result', `day: exile with ${raised} of ${exileThreshold(state.seats)} votes ${after.isDead ? 'killed' : 'spared'} the Traveller`)
+      if (shouldGo) stats.exiled++
+    }
+  }
   const block = onTheBlock(state)
   if (block && block.total < voteThreshold(state.seats)) fail('block-threshold', 'day: on the block below threshold')
+  if (block && teamOf(seat(block.seatId)?.characterId ?? null) === 'traveller') fail('traveller-on-block', 'day: a Traveller was put on the block')
   const before = alive().length
   act({ type: 'startNight' })
   if (state.phase !== 'day') fail('night-without-execution', 'day: night started with no execution decision')
@@ -280,6 +354,15 @@ function changeCharacters() {
     if (after?.characterId !== demon.characterId) fail('scarlet-woman', 'change: Scarlet Woman did not become the Demon')
     const view = playerView(state, scarlet.id)
     if (state.phase === 'night' && view.me.characterId !== demon.characterId) fail('scarlet-view', 'change: new Demon does not see their new character at night')
+  }
+  const freeTraveller = sample(TRAVELLERS.filter((id) => !state.seats.some((s) => s.characterId === id)))
+  if (Math.random() < 0.08 && freeTraveller) {
+    const count = state.seats.length
+    act({ type: 'addTraveller', name: `Late ${count}`, characterId: freeTraveller, alignment: Math.random() < 0.5 ? 'good' : 'evil', afterSeatId: sample(state.seats)?.id ?? null })
+    stats.travellers++
+    const added = state.seats.find((s) => s.name === `Late ${count}`)
+    if (state.seats.length !== count + 1 || !added || added.characterId !== freeTraveller) fail('add-traveller', 'change: a Traveller could not join mid-game')
+    else if (!state.messages.some((m) => m.to === added.id)) fail('traveller-no-message', 'change: a late Traveller was not told their character')
   }
   if (Math.random() < 0.1) {
     const target = sample(alive().filter((s) => teamOf(s.characterId) !== 'traveller'))
@@ -320,11 +403,13 @@ function runGame(script: (typeof SCRIPTS)[number], n: number, seed: number) {
   current = { config: `${script.id} ${n}p`, seed, at: 'setup' }
   state = newGame('SIMX')
   act({ type: 'setScript', scriptName: script.name, characterIds: script.characterIds, isTeensy: !!script.isTeensy })
-  const travellers = 0
+  const travellers = Math.random() < 0.5 ? 0 : 1 + Math.floor(Math.random() * 2)
+  stats.travellers += travellers
   act({ type: 'addSeat', name: NAMES.slice(0, n + travellers).join(', ') })
   if (state.seats.length !== n + travellers) fail('add-seats', `setup: added ${state.seats.length} seats, expected ${n + travellers}`)
+  const travellerPool = shuffle(TRAVELLERS)
   for (const s of state.seats.slice(n)) {
-    const id = sample(TRAVELLERS)!
+    const id = travellerPool.pop()!
     act({ type: 'setCharacter', seatId: s.id, characterId: id, shownCharacterId: id, alignment: Math.random() < 0.5 ? 'good' : 'evil', shownAlignment: 'good', shouldNotify: false })
   }
   if (Math.random() < 0.3) act({ type: 'setFabled', fabledIds: shuffle(FABLED).slice(0, 1) })

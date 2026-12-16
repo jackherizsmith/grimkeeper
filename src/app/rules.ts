@@ -1,6 +1,6 @@
 import { shuffle, sample } from 'lodash-es'
 import { BY_ID, FIRST_NIGHT_ORDER, OTHER_NIGHT_ORDER, TEAM_LABEL, isGoodTeam, type Character, type Team } from '../shared/characters'
-import { DISTRIBUTION, ONCE_PER_GAME_AT_NIGHT, defaultAlignment, hasEvilStartingInfo, isTraveller, newId, teamOf, unreliableReason, type Alignment, type GameState, type Prompt, type PromptSpec, type Reminder, type Seat } from '../shared/game'
+import { DISTRIBUTION, ONCE_PER_GAME_AT_NIGHT, defaultAlignment, fibbinStatus, hasEvilStartingInfo, isTraveller, misregisteringSeats, newId, teamOf, unreliableReason, type Alignment, type GameState, type Prompt, type PromptSpec, type Reminder, type Seat } from '../shared/game'
 
 interface SetupAssignment {
   seatId: string
@@ -354,19 +354,26 @@ export function checkInfo(state: GameState, characterId: string, actor: Seat | u
 
 const SELF_EXCLUDED: InfoKind[] = ['ping', 'grandchild', 'sage']
 
+function falseInfoNote(state: GameState, actor: Seat): string {
+  const fibbin = fibbinStatus(state, actor)
+  const reasons = misregisteringSeats(state).map((s) => `${s.name} (${chName(s.characterId)}) registers as something else`)
+  if (fibbin === 'available') reasons.push("you are using Fibbin's once-per-game false info")
+  const usedNote = fibbin === 'used' ? ' Fibbin has already been used.' : ''
+  return reasons.length
+    ? `This is false, and ${actor.name} is sober and healthy. That is within the rules if ${reasons.join(', or ')}.${usedNote}`
+    : `This is false, but ${actor.name} is sober and healthy, so by the rules it should be true.${usedNote} You can still send it.`
+}
+
 export function infoCheck(state: GameState, characterId: string, actor: Seat | undefined, f: InfoFields): { blocker: string | null; note: string | null } {
   if (!actor) return { blocker: null, note: null }
   const shape = infoShape(characterId)
-  if (SELF_EXCLUDED.includes(f.kind) && f.players.includes(actor.id)) return { blocker: `${actor.name} can't be shown themselves.`, note: null }
   const isNoneInPlay = f.kind === 'ping' && !f.players.length && !f.characterIds.length
   if (!isNoneInPlay && (f.players.length < shape.players || f.characterIds.length < shape.characters)) return { blocker: 'Finish choosing the players and characters first.', note: null }
+  if (SELF_EXCLUDED.includes(f.kind) && f.players.includes(actor.id)) return { blocker: null, note: `${actor.name} would not normally be shown themselves. You can still send it.` }
   const isTrue = checkInfo(state, characterId, actor, f)
   const reason = unreliableReason(state, actor)
-  if (reason?.startsWith('Vortox') && isTrue === true) return { blocker: 'The Vortox is in play, so Townsfolk info must be false.', note: null }
-  if (reason || isTrue !== false) return { blocker: null, note: null }
-  const misregisters = state.seats.filter((s) => s.characterId === 'recluse' || s.characterId === 'spy')
-  if (misregisters.length) return { blocker: null, note: `${actor.name} is sober and healthy: this is only legal if ${misregisters.map((s) => `${s.name} (${chName(s.characterId)})`).join(' or ')} registers as something else.` }
-  return { blocker: `${actor.name} is sober and healthy, so their info must be true.`, note: null }
+  if (reason?.startsWith('Vortox') && isTrue === true) return { blocker: null, note: 'This is true, but the Vortox is in play, so by the rules Townsfolk info should be false. You can still send it.' }
+  return { blocker: null, note: reason || isTrue !== false ? null : falseInfoNote(state, actor) }
 }
 
 export function suggest(state: GameState, step: NightStep, seat: Seat | undefined, picks: string[], chars: string[] = []): Draft[] {

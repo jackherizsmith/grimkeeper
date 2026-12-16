@@ -123,7 +123,7 @@ export function Player({ code }: { code: string }) {
       <main className="home">
         <div className="card">
           <h2>Seat reset</h2>
-          <p>The Storyteller has moved your seat to another device.</p>
+          <p>The Storyteller has removed your seat or moved it to another device.</p>
           <button className="primary" type="button" onClick={() => { clearPlayerToken(code); setToken(null) }}>Join again</button>
         </div>
       </main>

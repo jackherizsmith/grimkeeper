@@ -17,6 +17,7 @@ type Seat = import('../src/shared/game').Seat
 type Action = import('../src/shared/game').Action
 type PlayerAction = import('../src/shared/game').PlayerAction
 type PromptResponse = import('../src/shared/game').PromptResponse
+type InfoFields = import('../src/app/rules').InfoFields
 
 const { newGame, reduce, reducePlayer, playerView, nominationRules, onTheBlock, voteThreshold, exileThreshold, teamOf, unreliableReason, DISTRIBUTION } = game
 const { generateSetup, nightSteps, promptSpecFor, suggest, checkInfo, infoCheck, gameOverCheck } = rules
@@ -37,7 +38,7 @@ const fail = (key: string, message: string) => {
 }
 
 let state: GameState
-const stats = { nights: 0, days: 0, prompts: 0, infoChecked: 0, falseForUnreliable: 0, nominations: 0, executions: 0, deaths: 0, autoResolved: 0, requests: 0, over: 0, suggestedOver: 0, travellers: 0, exiles: 0, exiled: 0, starPasses: 0, spyViews: 0, spyLies: 0 }
+const stats = { nights: 0, days: 0, prompts: 0, infoChecked: 0, falseForUnreliable: 0, nominations: 0, executions: 0, deaths: 0, autoResolved: 0, requests: 0, over: 0, suggestedOver: 0, travellers: 0, exiles: 0, exiled: 0, starPasses: 0, spyViews: 0, spyLies: 0, fibbinChecks: 0, ruleBreakingNominations: 0, lateExecutions: 0, playAgains: 0 }
 const act = (action: Action) => {
   try {
     state = reduce(state, action)
@@ -118,6 +119,26 @@ function checkState(context: string) {
     for (const s of state.seats) if (teamOf(s.characterId) === 'traveller' && view.seats.find((x) => x.id === s.id)?.travellerId !== s.characterId) fail('traveller-hidden', `${context}: a Traveller's character is not public`)
     if (view.endReveal && (!view.endReveal.summary.length || view.endReveal.summary.some((l) => /undefined|NaN|someone/.test(l)))) fail('end-summary', `${context}: bad game summary: ${view.endReveal.summary.join(' | ')}`)
   }
+}
+
+function checkFibbin(characterId: string, actorId: string, info: InfoFields) {
+  const lie = { ...info, isYes: !info.isYes }
+  const check = (s: GameState) => infoCheck(s, characterId, s.seats.find((x) => x.id === actorId), lie)
+  const unused = { ...state, fabledIds: ['fibbin'], ledger: [] }
+  const used = reduce(unused, { type: 'record', entry: { seatId: actorId, characterId, kind: 'info', text: 'lie', choice: '', isTrue: false, unreliable: null } })
+  const corrected = reduce(used, { type: 'setLedgerTruth', entryId: used.ledger[0].id, isTrue: true })
+  const nextNight = (s: GameState) => ({ ...s, nightNumber: s.nightNumber + 1 })
+  const expectNote = (key: string, s: GameState, pattern: RegExp) => {
+    const { blocker, note } = check(s)
+    if (blocker) fail(`${key}-blocked`, `false info: the Storyteller is blocked (${key}): ${blocker}`)
+    if (!pattern.test(note ?? '')) fail(key, `false info: wrong guidance (${key}): ${note}`)
+  }
+  expectNote('fibbin-absent', { ...unused, fabledIds: [] }, /should be true\. You can/)
+  expectNote('fibbin-unused', unused, /using Fibbin/)
+  expectNote('fibbin-resend', used, /using Fibbin/)
+  expectNote('fibbin-used', nextNight(used), /already been used/)
+  expectNote('fibbin-corrected', nextNight(corrected), /using Fibbin/)
+  stats.fibbinChecks++
 }
 
 function checkSetup(n: number, isTeensy: boolean) {
@@ -249,6 +270,7 @@ function runNight() {
           const { blocker } = infoCheck(state, step.characterId, actor, d.info)
           if (isReliable && truth === false) fail(`false-suggestion:${step.characterId}`, `info: suggested ${step.characterId} info is false for a reliable player: "${d.body}"`)
           if (isReliable && blocker && !/Finish choosing/.test(blocker)) fail(`blocked-suggestion:${step.characterId}`, `info: suggested ${step.characterId} info is blocked: ${blocker} ("${d.body}")`)
+          if (isReliable && truth && d.info.kind === 'yesno' && actor.alignment === 'good' && !state.seats.some((s) => ['recluse', 'spy'].includes(s.characterId ?? ''))) checkFibbin(step.characterId, actor.id, d.info)
           if (/undefined|NaN|\?\?/.test(d.body)) fail(`bad-text:${step.characterId}`, `info: broken text "${d.body}"`)
         }
         if (/undefined|NaN/.test(d.body)) fail(`bad-text:${step.characterId}`, `draft: broken text "${d.body}"`)
@@ -281,14 +303,18 @@ function runDay() {
     const nominator = sample(state.seats)
     const nominee = sample(state.seats)
     if (!nominator || !nominee) continue
+    const isWithinRules = canNominate(nominator.id) && canBeNominated(nominee.id)
+    if (!isWithinRules && Math.random() < 0.7) continue
     const before = state.nominations.length
     act({ type: 'nominate', nominatorId: nominator.id, nomineeId: nominee.id })
-    const isAllowed = canNominate(nominator.id) && canBeNominated(nominee.id)
-    const made = state.nominations.length > before
-    if (made !== isAllowed) fail('nomination-rules', `day: nomination ${isAllowed ? 'refused' : 'accepted'} against the rules (dead nominator: ${nominator.isDead})`)
-    if (made && nominator.isDead) fail('dead-nominates', 'day: a dead player nominated')
-    if (!made) continue
+    if (state.nominations.length !== before + 1) {
+      fail('nomination-refused', `day: a nomination was refused (within the rules: ${isWithinRules})`)
+      continue
+    }
+    act({ type: 'nominate', nominatorId: nominator.id, nomineeId: nominee.id })
+    if (state.nominations.length !== before + 1) fail('nomination-overlap', 'day: a nomination started while another vote was open')
     stats.nominations++
+    if (!isWithinRules) stats.ruleBreakingNominations++
     const n = state.nominations.at(-1)!
     for (const voter of state.seats) {
       if (Math.random() < 0.55) act({ type: 'setVote', nominationId: n.id, seatId: voter.id, isRaised: true, clockIndex: 0 })
@@ -296,8 +322,9 @@ function runDay() {
     const ghostBefore = state.seats.filter((s) => s.isDead && s.hasGhostVote).map((s) => s.id)
     act({ type: 'closeVote', nominationId: n.id })
     const closed = state.nominations.find((x) => x.id === n.id)!
-    const max = state.seats.reduce((sum, s) => sum + (s.isDead && !ghostBefore.includes(s.id) ? 0 : s.reminders.some((r) => r.text === '3 votes') ? 3 : 1), 0)
-    if ((closed.total ?? 0) > max) fail('vote-total', `day: vote total ${closed.total} exceeds possible ${max}`)
+    const weight = (s: Seat) => (s.reminders.some((r) => r.text === 'Negative vote') ? -1 : s.reminders.some((r) => r.text === '3 votes') ? 3 : 1)
+    const expected = state.seats.filter((s) => closed.votes[s.id]).reduce((sum, s) => sum + weight(s), 0)
+    if (closed.total !== expected) fail('vote-total', `day: vote total ${closed.total} is not the ${expected} raised`)
     for (const id of ghostBefore) if (closed.votes[id] && seat(id)?.hasGhostVote) fail('ghost-vote', 'day: ghost vote not spent after voting')
   }
   const notTraveller = sample(alive().filter((s) => teamOf(s.characterId) !== 'traveller'))
@@ -331,7 +358,6 @@ function runDay() {
   }
   const block = onTheBlock(state)
   if (block && block.total < voteThreshold(state.seats)) fail('block-threshold', 'day: on the block below threshold')
-  if (block && teamOf(seat(block.seatId)?.characterId ?? null) === 'traveller') fail('traveller-on-block', 'day: a Traveller was put on the block')
   const before = alive().length
   act({ type: 'startNight' })
   if (state.phase !== 'day') fail('night-without-execution', 'day: night started with no execution decision')
@@ -341,6 +367,17 @@ function runDay() {
   if (target) {
     const after = seat(target.id)
     if (after?.isDead && after.deathCause !== 'executed' && !target.isDead) fail('death-cause', 'day: executed player not marked executed')
+    if (onTheBlock(state)?.seatId === target.id) fail('executed-on-block', 'day: an executed player is still on the block')
+  }
+  const late = sample(alive())
+  if (late && Math.random() < 0.05) {
+    const count = state.nominations.length
+    act({ type: 'nominate', nominatorId: late.id, nomineeId: late.id })
+    if (state.nominations.length !== count + 1) fail('late-nomination', 'day: a nomination after the execution was refused')
+    act({ type: 'closeVote', nominationId: state.nominations.at(-1)!.id })
+    act({ type: 'execute', seatId: late.id })
+    if (!playerView({ ...state, phase: 'ended' }, late.id).endReveal?.summary.some((l) => l.startsWith(`Day ${state.dayNumber}:`) && l.split('was executed.').length - 1 === state.executions.filter((e) => e.day === state.dayNumber && e.seatId).length)) fail('late-execution-summary', 'day: the summary does not list every execution')
+    stats.lateExecutions++
   }
   act({ type: 'startNight' })
 }
@@ -439,6 +476,22 @@ function runGame(script: (typeof SCRIPTS)[number], n: number, seed: number) {
   act({ type: 'endGame', winner: check?.winner ?? (Math.random() < 0.5 ? 'good' : 'evil') })
   if (gameOverCheck(state)) fail('game-over-after-end', 'game over: still suggested after the game ended')
   for (const s of state.seats) if (!playerView(state, s.id).seats.every((x) => x.revealedCharacterId === seat(x.id)?.characterId)) fail('end-reveal', 'end: Grimoire not revealed to players')
+  checkPlayAgain()
+}
+
+function checkPlayAgain() {
+  const before = state
+  const next = reduce(before, { type: 'playAgain' })
+  const identity = (s: GameState) => JSON.stringify([s.code, s.stToken, s.scriptName, s.scriptCharacterIds, s.seats.map((x) => [x.id, x.name, x.token, x.claimToken, x.hasDevice])])
+  if (identity(next) !== identity(before)) fail('play-again-identity', 'play again: a seat, phone session or script was not kept')
+  const fresh = newGame(before.code)
+  const played = { seats: next.seats, stToken: next.stToken, createdAt: next.createdAt, scriptName: next.scriptName, scriptCharacterIds: next.scriptCharacterIds, isTeensy: next.isTeensy }
+  if (JSON.stringify({ ...next, ...played }) !== JSON.stringify({ ...fresh, ...played })) fail('play-again-leftovers', 'play again: something from the last game was kept')
+  if (next.seats.some((x) => x.characterId || x.shownCharacterId || x.isDead || x.deathCause || !x.hasGhostVote || x.reminders.length || x.alignment !== 'good')) fail('play-again-seats', 'play again: a seat kept its character, status or alignment')
+  if (reduce(next, { type: 'playAgain' }) !== next) fail('play-again-live', 'play again: accepted before the game ended')
+  const changed = reduce(reduce(next, { type: 'removeSeat', seatId: next.seats[0].id }), { type: 'addSeat', name: 'Newcomer' })
+  if (changed.seats.length !== next.seats.length || changed.seats.at(-1)?.hasDevice) fail('play-again-setup', 'play again: players cannot be added and removed')
+  stats.playAgains++
 }
 
 const runs = Number(process.argv[2] ?? 30)

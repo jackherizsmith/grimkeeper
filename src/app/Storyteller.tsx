@@ -77,7 +77,7 @@ export function Storyteller({ code }: { code: string }) {
         </div>
       </header>
       <main className="content">
-        <GameOverCard state={state} send={send} />
+        <GameOverCard key={state.phase === 'lobby' ? 'lobby' : 'game'} state={state} send={send} />
         {tab === 'setup' && state.phase === 'lobby' && <SetupTab state={state} connected={view.connectedSeatIds} send={send} onSelect={setSelectedSeatId} onHandOut={(startId) => setHandOut({ startId })} />}
         {tab === 'grimoire' && <GrimoireTab state={state} onSelect={setSelectedSeatId} send={send} onHandOut={() => setHandOut({})} />}
         {tab === 'night' && <NightTab state={state} send={send} onShow={setOnScreen} onSelect={setSelectedSeatId} />}
@@ -451,6 +451,7 @@ function GrimoireTab({ state, onSelect, send, onHandOut }: { state: GameState; o
   const waiting = state.seats.filter((s) => !s.hasDevice)
   return (
     <div className="stack-lg">
+      <PlayAgainCard state={state} send={send} />
       {state.phase !== 'lobby' && state.phase !== 'ended' && waiting.length > 0 && (
         <div className="note row-between">
           <span className="small">{waiting.map((s) => s.name).join(', ')} {waiting.length === 1 ? "hasn't" : "haven't"} scanned in yet.</span>
@@ -505,6 +506,18 @@ function GrimoireTab({ state, onSelect, send, onHandOut }: { state: GameState; o
           </div>
         </details>
       )}
+    </div>
+  )
+}
+
+function PlayAgainCard({ state, send }: { state: GameState; send: Send }) {
+  if (state.phase !== 'ended') return null
+  const playAgain = () => confirm("Start a new game with these players? This game's summary and notes will be cleared from every phone.") && send({ type: 'playAgain' })
+  return (
+    <div className="card">
+      <h2>Play again?</h2>
+      <p className="muted small">Same players, same seats, and nobody who is already in needs to scan again. You can add, remove and reorder players in Setup before you deal.</p>
+      <button type="button" className="primary wide" onClick={playAgain}>New game with these players</button>
     </div>
   )
 }
@@ -1111,8 +1124,6 @@ function FreeMessage({ state, defaultTo, send }: { state: GameState; defaultTo: 
 }
 
 function DayTab({ state, send }: { state: GameState; send: Send }) {
-  const [nominatorId, setNominatorId] = useState('')
-  const [nomineeId, setNomineeId] = useState('')
   const [announcement, setAnnouncement] = useState('')
   const [executeId, setExecuteId] = useState('')
   const [exileCallerId, setExileCallerId] = useState('')
@@ -1125,7 +1136,7 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
   const block = onTheBlock(state)
   const hasExecuted = state.executions.some((e) => e.day === state.dayNumber)
   const name = (id: string) => state.seats.find((s) => s.id === id)?.name ?? '?'
-  const { canNominate, canBeNominated, canBeExiled } = nominationRules(state)
+  const { canBeExiled } = nominationRules(state)
   const exilable = state.seats.filter((s) => canBeExiled(s.id))
 
   return (
@@ -1139,21 +1150,8 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
 
       {active ? (
         <VoteCard state={state} nominationId={active.id} send={send} />
-      ) : (!hasExecuted || state.seats.some((x) => x.characterId === 'butcher' && canNominate(x.id))) && (
-        <div className="card">
-          <h3>New nomination</h3>
-          <label>Nominator<select value={nominatorId} onChange={(e) => setNominatorId(e.target.value)}>
-            <option value="">Who nominates?</option>
-            {state.seats.filter((s) => !s.isDead).map((s) => <option key={s.id} value={s.id} disabled={!canNominate(s.id)}>{s.name}{canNominate(s.id) ? '' : ' (has nominated today)'}</option>)}
-          </select></label>
-          <label>Nominee<select value={nomineeId} onChange={(e) => setNomineeId(e.target.value)}>
-            <option value="">Who is nominated?</option>
-            {state.seats.map((s) => <option key={s.id} value={s.id} disabled={!canBeNominated(s.id)}>{s.name}{s.isDead ? ' (dead)' : ''}{canBeNominated(s.id) ? '' : isTraveller(s) ? ' (Traveller: exile instead)' : ' (nominated today)'}</option>)}
-          </select></label>
-          {nominatorId && nomineeId && <VirginNote state={state} nominatorId={nominatorId} nomineeId={nomineeId} onExecute={() => { send({ type: 'virginExecution', nominatorId, nomineeId }); setNominatorId(''); setNomineeId('') }} />}
-          {nominatorId && state.seats.find((s) => s.id === nominatorId)?.reminders.some((r) => r.text === 'Cursed') && <p className="warn small">The nominator is cursed by the Witch.</p>}
-          <button type="button" className="primary wide" disabled={!nominatorId || !nomineeId} onClick={() => { send({ type: 'nominate', nominatorId, nomineeId }); setNominatorId(''); setNomineeId('') }}>Start the vote</button>
-        </div>
+      ) : (
+        <NominationCard state={state} hasExecuted={hasExecuted} send={send} />
       )}
 
       {!active && exilable.length > 0 && (
@@ -1166,7 +1164,7 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
           </select></label>
           <label>Traveller<select value={exileId} onChange={(e) => setExileId(e.target.value)}>
             <option value="">Who might be exiled?</option>
-            {exilable.map((s) => <option key={s.id} value={s.id}>{s.name} ({chName(s.characterId)})</option>)}
+            {exilable.map((s) => <option key={s.id} value={s.id}>{s.name} ({chName(s.characterId)}){today.some((n) => n.isExile && n.nomineeId === s.id) ? ' (exile already called today)' : ''}</option>)}
           </select></label>
           <button type="button" className="primary wide" disabled={!exileCallerId || !exileId} onClick={() => { send({ type: 'nominate', nominatorId: exileCallerId, nomineeId: exileId, isExile: true }); setExileCallerId(''); setExileId('') }}>Start the exile vote</button>
         </details>
@@ -1183,19 +1181,18 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
 
       <div className="card">
         <h3>End of day</h3>
-        {hasExecuted ? <p className="muted">Today's execution is done.</p> : (
-          <div className="stack">
-            {block && <button type="button" className="danger wide" onClick={() => send({ type: 'execute', seatId: block.seatId })}>Execute {name(block.seatId)}</button>}
-            <div className="row">
-              <select value={executeId} onChange={(e) => setExecuteId(e.target.value)}>
-                <option value="">Execute someone else…</option>
-                {state.seats.filter((s) => !s.isDead).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-              <button type="button" disabled={!executeId} onClick={() => { send({ type: 'execute', seatId: executeId }); setExecuteId('') }}>Execute</button>
-            </div>
-            <button type="button" onClick={() => send({ type: 'execute', seatId: null })}>No execution today</button>
+        {hasExecuted && <p className="muted">Today's decision is recorded. By the rules there is only one execution a day, but you can record another.</p>}
+        <div className="stack">
+          {block && <button type="button" className="danger wide" onClick={() => send({ type: 'execute', seatId: block.seatId })}>Execute {name(block.seatId)}</button>}
+          <div className="row">
+            <select value={executeId} onChange={(e) => setExecuteId(e.target.value)}>
+              <option value="">Execute someone else…</option>
+              {state.seats.filter((s) => !s.isDead).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <button type="button" disabled={!executeId} onClick={() => { send({ type: 'execute', seatId: executeId }); setExecuteId('') }}>Execute</button>
           </div>
-        )}
+          {!hasExecuted && <button type="button" onClick={() => send({ type: 'execute', seatId: null })}>No execution today</button>}
+        </div>
         {state.seats.filter((s) => s.reminders.some((r) => r.text === 'Survives execution')).map((s) => <p key={s.id} className="note small">{s.name} survives execution today (Devil's Advocate): executing them records the execution but they don't die.</p>)}
         {!hasExecuted && <p className="muted small">Record today's execution, or No execution today, before night falls.</p>}
         <button type="button" className="primary wide" disabled={!hasExecuted} onClick={() => send({ type: 'startNight' })}>Start Night {state.nightNumber + 1}</button>
@@ -1206,6 +1203,72 @@ function DayTab({ state, send }: { state: GameState; send: Send }) {
         <textarea rows={2} value={announcement} onChange={(e) => setAnnouncement(e.target.value)} placeholder="e.g. The Slayer's shot fails." />
         <button type="button" disabled={!announcement.trim()} onClick={() => { send({ type: 'sendMessage', to: ['all'], title: 'Announcement', body: announcement.trim() }); setAnnouncement('') }}>Announce</button>
       </div>
+    </div>
+  )
+}
+
+function NominationCard({ state, hasExecuted, send }: { state: GameState; hasExecuted: boolean; send: Send }) {
+  const [nominatorId, setNominatorId] = useState('')
+  const [nomineeId, setNomineeId] = useState('')
+  const { canNominate, canBeNominated } = nominationRules(state)
+  const notes = nominationNotes(state, nominatorId, nomineeId)
+  return (
+    <div className="card">
+      <h3>New nomination</h3>
+      {hasExecuted && !state.seats.some((x) => x.characterId === 'butcher' && canNominate(x.id)) && <p className="note small">Today's execution is recorded, so by the rules nominations are closed. You can still run one.</p>}
+      <label>Nominator<select value={nominatorId} onChange={(e) => setNominatorId(e.target.value)}>
+        <option value="">Who nominates?</option>
+        {state.seats.map((s) => <option key={s.id} value={s.id}>{s.name}{s.isDead ? ' (dead)' : canNominate(s.id) ? '' : ' (has nominated today)'}</option>)}
+      </select></label>
+      <label>Nominee<select value={nomineeId} onChange={(e) => setNomineeId(e.target.value)}>
+        <option value="">Who is nominated?</option>
+        {state.seats.map((s) => <option key={s.id} value={s.id}>{s.name}{s.isDead ? ' (dead)' : ''}{canBeNominated(s.id) ? '' : isTraveller(s) ? ' (Traveller)' : ' (nominated today)'}</option>)}
+      </select></label>
+      {nominatorId && nomineeId && <VirginNote state={state} nominatorId={nominatorId} nomineeId={nomineeId} onExecute={() => { send({ type: 'virginExecution', nominatorId, nomineeId }); setNominatorId(''); setNomineeId('') }} />}
+      {nominatorId && state.seats.find((s) => s.id === nominatorId)?.reminders.some((r) => r.text === 'Cursed') && <p className="warn small">The nominator is cursed by the Witch.</p>}
+      {notes.map((note) => <p key={note} className="note small">{note}</p>)}
+      <button type="button" className="primary wide" disabled={!nominatorId || !nomineeId} onClick={() => { send({ type: 'nominate', nominatorId, nomineeId }); setNominatorId(''); setNomineeId('') }}>Start the vote</button>
+    </div>
+  )
+}
+
+function nominationNotes(state: GameState, nominatorId: string, nomineeId: string) {
+  const { canNominate, canBeNominated } = nominationRules(state)
+  const nominator = state.seats.find((s) => s.id === nominatorId)
+  const nominee = state.seats.find((s) => s.id === nomineeId)
+  const notes: string[] = []
+  if (nominator?.isDead) notes.push(`${nominator.name} is dead, and by the rules the dead can't nominate. You can still run it.`)
+  else if (nominator && !canNominate(nominator.id)) notes.push(`${nominator.name} has already nominated today. You can still run it.`)
+  if (nominee && isTraveller(nominee)) notes.push(`${nominee.name} is a Traveller, who would normally be exiled instead. You can still run it.`)
+  else if (nominee && !canBeNominated(nominee.id)) notes.push(`${nominee.name} has already been nominated today. You can still run it.`)
+  return notes
+}
+
+function ButlerNote({ state, butler, votes, isUp }: { state: GameState; butler: Seat; votes: Record<string, boolean>; isUp: boolean }) {
+  const master = butler.characterId === 'butler' ? state.seats.find((x) => x.reminders.some((r) => r.text === 'Master' && r.sourceId === 'butler')) : null
+  if (!master) return null
+  const isFree = !!unreliableReason(state, butler)
+  return (
+    <>
+      {` · Butler (Master: ${master.name}${isFree ? ', but drunk or poisoned so votes freely' : ''})`}
+      {!isFree && isUp && !votes[master.id] && <span className="error"> · {master.name} isn't voting</span>}
+    </>
+  )
+}
+
+function VoteLine({ state, nomination, seat, isClock, onVote }: { state: GameState; nomination: GameState['nominations'][number]; seat: Seat; isClock: boolean; onVote: (isRaised: boolean) => void }) {
+  const isGhost = seat.isDead && !nomination.isExile
+  const hasVote = !isGhost || seat.hasGhostVote
+  const isUp = !!nomination.votes[seat.id]
+  return (
+    <div className={`vote-line ${isClock ? 'is-clock' : ''} ${!hasVote && !isUp ? 'is-dim' : ''}`}>
+      <span className="grow">
+        {seat.name}{isGhost && (hasVote ? ' · ghost vote' : ' · no vote')}
+        <ButlerNote state={state} butler={seat} votes={nomination.votes} isUp={isUp} />
+        {!hasVote && isUp && <span className="error"> · counted without a ghost vote</span>}
+      </span>
+      <button type="button" className={nomination.votes[seat.id] === false ? 'is-on' : ''} onClick={() => onVote(false)}>Down</button>
+      <button type="button" className={isUp ? 'is-on primary' : ''} onClick={() => onVote(true)}>Hand up</button>
     </div>
   )
 }
@@ -1224,21 +1287,7 @@ function VoteCard({ state, nominationId, send }: { state: GameState; nominationI
       <h2>{n.isExile ? `${name(n.nominatorId)} called for ${name(n.nomineeId)}'s exile` : `${name(n.nominatorId)} nominated ${name(n.nomineeId)}`}</h2>
       <div className="tally"><strong>{total}</strong> / {threshold} needed</div>
       <div className="stack">
-        {order.map((s, i) => {
-          const canVote = n.isExile || !s.isDead || s.hasGhostVote
-          const isUp = !!n.votes[s.id]
-          const isClock = i === n.clockIndex
-          const master = s.characterId === 'butler' ? state.seats.find((x) => x.reminders.some((r) => r.text === 'Master' && r.sourceId === 'butler')) : null
-          const isButlerFree = !!master && !!unreliableReason(state, s)
-          const isButlerBreaking = !!master && !isButlerFree && isUp && !n.votes[master.id]
-          return (
-            <div key={s.id} className={`vote-line ${isClock ? 'is-clock' : ''} ${!canVote ? 'is-dim' : ''}`}>
-              <span className="grow">{s.name}{s.isDead && !n.isExile ? (s.hasGhostVote ? ' · ghost vote' : ' · no vote') : ''}{master ? ` · Butler (Master: ${master.name}${isButlerFree ? ', but drunk or poisoned so votes freely' : ''})` : ''}{isButlerBreaking && <span className="error"> · {master.name} isn't voting</span>}</span>
-              <button type="button" className={!isUp && n.votes[s.id] === false ? 'is-on' : ''} onClick={() => vote(s.id, i, false)} disabled={!canVote}>Down</button>
-              <button type="button" className={isUp ? 'is-on primary' : ''} onClick={() => vote(s.id, i, true)} disabled={!canVote}>Hand up</button>
-            </div>
-          )
-        })}
+        {order.map((s, i) => <VoteLine key={s.id} state={state} nomination={n} seat={s} isClock={i === n.clockIndex} onVote={(isRaised) => vote(s.id, i, isRaised)} />)}
       </div>
       <div className="row">
         <button type="button" className="ghost" onClick={() => send({ type: 'cancelNomination', nominationId: n.id })}>Cancel</button>

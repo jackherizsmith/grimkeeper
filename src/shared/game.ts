@@ -154,6 +154,7 @@ export type Action =
   | { type: 'setNotes'; stNotes: string }
   | { type: 'toymakerSkip' }
   | { type: 'endGame'; winner: Alignment | null }
+  | { type: 'playAgain' }
   | { type: 'createPrompt'; prompt: PromptSpec }
   | { type: 'record'; entry: LedgerInput }
   | { type: 'setLedgerTruth'; entryId: string; isTrue: boolean | null }
@@ -195,6 +196,12 @@ function newSeat(name: string): Seat {
   }
 }
 
+const nextGame = (s: GameState): GameState => ({
+  ...newGame(s.code), stToken: s.stToken, createdAt: s.createdAt,
+  scriptName: s.scriptName, scriptCharacterIds: s.scriptCharacterIds, isTeensy: s.isTeensy,
+  seats: s.seats.map((x) => ({ ...newSeat(x.name), id: x.id, token: x.token, claimToken: x.claimToken, hasDevice: x.hasDevice })),
+})
+
 const timeLabel = (state: GameState) =>
   state.phase === 'night' ? `Night ${state.nightNumber}` : state.phase === 'day' ? `Day ${state.dayNumber}` : state.phase === 'ended' ? 'Game over' : 'Setup'
 
@@ -210,7 +217,6 @@ export function voteTotal(state: GameState, nomination: Nomination) {
   if (nomination.isExile) return state.seats.filter((seat) => nomination.votes[seat.id]).length
   return state.seats.reduce((sum, seat) => {
     if (!nomination.votes[seat.id]) return sum
-    if (seat.isDead && !seat.hasGhostVote) return sum
     return sum + voteWeight(seat)
   }, 0)
 }
@@ -220,7 +226,8 @@ export const voteThreshold = (seats: Seat[]) => Math.ceil(aliveCount(seats) / 2)
 export const exileThreshold = (seats: Seat[]) => Math.ceil(seats.length / 2)
 
 export function onTheBlock(state: GameState): { seatId: string; total: number } | null {
-  const today = state.nominations.filter((n) => n.day === state.dayNumber && n.isClosed && n.total !== null && !n.isExile)
+  const isExecutedToday = (seatId: string) => state.executions.some((e) => e.day === state.dayNumber && e.seatId === seatId)
+  const today = state.nominations.filter((n) => n.day === state.dayNumber && n.isClosed && n.total !== null && !n.isExile && !isExecutedToday(n.nomineeId))
   const threshold = voteThreshold(state.seats)
   let best: { seatId: string; total: number } | null = null
   let isTied = false
@@ -243,6 +250,25 @@ export function unreliableReason(state: GameState, seat: Seat): string | null {
   if (bad) return `${bad.text} (${BY_ID[bad.sourceId]?.name ?? bad.sourceId})`
   if (state.seats.some((s) => s.characterId === 'vortox' && !s.isDead) && teamOf(seat.shownCharacterId) === 'townsfolk') return 'Vortox in play: Townsfolk info must be false'
   return null
+}
+
+const FIBBIN_REASON = 'Fibbin'
+
+export const misregisteringSeats = (state: GameState) => state.seats.filter((s) => s.characterId === 'recluse' || s.characterId === 'spy')
+
+const fibbinUse = (state: GameState) => state.ledger.find((e) => e.unreliable === FIBBIN_REASON && e.isTrue === false)
+
+export function fibbinStatus(state: GameState, seat: Seat): 'available' | 'used' | null {
+  if (!state.fabledIds.includes('fibbin') || seat.alignment !== 'good' || seat.characterId === 'lunatic') return null
+  const use = fibbinUse(state)
+  return !use || (use.seatId === seat.id && use.at === timeLabel(state)) ? 'available' : 'used'
+}
+
+function attributeToFibbin(state: GameState, entry: LedgerEntry) {
+  if (entry.unreliable === FIBBIN_REASON && entry.isTrue !== false) entry.unreliable = null
+  const seat = state.seats.find((s) => s.id === entry.seatId)
+  if (entry.kind !== 'info' || entry.isTrue !== false || entry.unreliable || !seat || misregisteringSeats(state).length) return
+  if (fibbinStatus(state, seat) === 'available') entry.unreliable = FIBBIN_REASON
 }
 
 const REMINDER_EXPIRY: Record<string, 'dawn' | 'dusk'> = {
@@ -372,8 +398,7 @@ export function nominationRules(state: GameState) {
     return count === 0 || (seat.characterId === 'butcher' && hasExecutedToday && count === 1)
   }
   const canBeNominated = (seatId: string) => state.seats.some((s) => s.id === seatId && !isTraveller(s)) && !today.some((n) => n.nomineeId === seatId)
-  const exiles = state.nominations.filter((n) => n.day === state.dayNumber && n.isExile)
-  const canBeExiled = (seatId: string) => state.seats.some((s) => s.id === seatId && isTraveller(s) && !s.isDead) && !exiles.some((n) => n.nomineeId === seatId)
+  const canBeExiled = (seatId: string) => state.seats.some((s) => s.id === seatId && isTraveller(s) && !s.isDead)
   return { canNominate, canBeNominated, canBeExiled }
 }
 
@@ -566,14 +591,14 @@ export function reduce(state: GameState, action: Action): GameState {
       break
     case 'nominate': {
       if (s.phase !== 'day') break
-      const { canNominate, canBeNominated, canBeExiled } = nominationRules(s)
+      if (s.nominations.some((n) => n.day === s.dayNumber && !n.isClosed)) break
       if (action.isExile) {
-        if (!seat(action.nominatorId) || !canBeExiled(action.nomineeId)) break
+        if (!seat(action.nominatorId) || !nominationRules(s).canBeExiled(action.nomineeId)) break
         s.nominations.push({ id: newId(), day: s.dayNumber, nominatorId: action.nominatorId, nomineeId: action.nomineeId, votes: {}, clockIndex: 0, isClosed: false, total: null, isExile: true })
         log(s, `${seat(action.nominatorId)?.name} called for ${seat(action.nomineeId)?.name}'s exile`)
         break
       }
-      if (!canNominate(action.nominatorId) || !canBeNominated(action.nomineeId)) break
+      if (!seat(action.nominatorId) || !seat(action.nomineeId)) break
       s.nominations.push({ id: newId(), day: s.dayNumber, nominatorId: action.nominatorId, nomineeId: action.nomineeId, votes: {}, clockIndex: 0, isClosed: false, total: null })
       log(s, `${seat(action.nominatorId)?.name} nominated ${seat(action.nomineeId)?.name}`)
       const nominee = seat(action.nomineeId)
@@ -583,7 +608,7 @@ export function reduce(state: GameState, action: Action): GameState {
       break
     }
     case 'virginExecution': {
-      if (s.phase !== 'day' || s.executions.some((e) => e.day === s.dayNumber)) break
+      if (s.phase !== 'day') break
       const nominated = reduce(s, { type: 'nominate', nominatorId: action.nominatorId, nomineeId: action.nomineeId })
       const n = nominated.nominations.at(-1)
       if (nominated.nominations.length === s.nominations.length || !n) break
@@ -697,12 +722,19 @@ export function reduce(state: GameState, action: Action): GameState {
     case 'record': {
       const at = timeLabel(s)
       const isRepeat = s.ledger.some((e) => e.at === at && e.seatId === action.entry.seatId && e.kind === action.entry.kind && e.text === action.entry.text)
-      if (!isRepeat) s.ledger.push({ ...action.entry, id: newId(), at, night: s.nightNumber, createdAt: Date.now() })
+      if (!isRepeat) {
+        const entry = { ...action.entry, id: newId(), at, night: s.nightNumber, createdAt: Date.now() }
+        attributeToFibbin(s, entry)
+        s.ledger.push(entry)
+      }
       break
     }
     case 'setLedgerTruth': {
       const e = s.ledger.find((x) => x.id === action.entryId)
-      if (e) e.isTrue = action.isTrue
+      if (e) {
+        e.isTrue = action.isTrue
+        attributeToFibbin(s, e)
+      }
       break
     }
     case 'resolvePrompt': {
@@ -715,6 +747,8 @@ export function reduce(state: GameState, action: Action): GameState {
       if (p && p.status === 'waiting') p.status = 'cancelled'
       break
     }
+    case 'playAgain':
+      return s.phase === 'ended' ? nextGame(s) : state
     case 'endGame':
       s.phase = 'ended'
       s.winner = action.winner
@@ -841,8 +875,9 @@ function voteSummary(state: GameState, n: Nomination) {
 function daySummary(state: GameState, i: number) {
   const votes = state.nominations.filter((n) => n.day === i && n.isClosed).map((n) => voteSummary(state, n))
   const deaths = killedAt(state, `Day ${i}`).map((x) => `${x} died.`)
-  const execution = state.executions.filter((e) => e.day === i).at(-1)
-  const verdict = execution ? (execution.seatId ? `${summaryName(state, execution.seatId)} was executed.` : 'Nobody was executed.') : ''
+  const decisions = state.executions.filter((e) => e.day === i)
+  const executed = decisions.flatMap((e) => (e.seatId ? [`${summaryName(state, e.seatId)} was executed.`] : []))
+  const verdict = executed.join(' ') || (decisions.length ? 'Nobody was executed.' : '')
   const events = [...votes, ...deaths, ...summaryChanges(state, `Day ${i}`), verdict].filter(Boolean)
   return `Day ${i}: ${events.join(' ') || 'No nominations.'}`
 }

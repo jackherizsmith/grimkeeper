@@ -155,12 +155,12 @@ export class Game extends DurableObject<Env> {
     if (!state) return
     for (const ws of this.ctx.getWebSockets()) {
       const attachment = ws.deserializeAttachment() as Attachment
-      if (attachment.role === 'player' && !state.seats.some((s) => s.id === attachment.seatId && s.token === attachment.token)) {
-        ws.send(JSON.stringify({ type: 'kicked' }))
-        ws.close(4001, 'Seat reset')
-        continue
-      }
       try {
+        if (attachment.role === 'player' && !state.seats.some((s) => s.id === attachment.seatId && s.token === attachment.token)) {
+          ws.send(JSON.stringify({ type: 'kicked' }))
+          ws.close(4001, 'Seat reset')
+          continue
+        }
         ws.send(JSON.stringify({ type: 'view', view: this.viewFor(state, attachment) }))
       } catch {
         ws.close()

@@ -117,6 +117,12 @@ export interface GameState {
   prompts: Prompt[]
   ledger: LedgerEntry[]
   spyView?: Record<string, string>
+  knownTeams?: Record<string, KnownPlayer[]>
+}
+
+export interface KnownPlayer {
+  seatId: string
+  role: 'demon' | 'minion' | 'lunatic'
 }
 
 export type Action =
@@ -146,6 +152,7 @@ export type Action =
   | { type: 'passDemon'; fromId: string; toId: string }
   | { type: 'setSpyView'; seatId: string; characterId: string | null }
   | { type: 'soberSpy' }
+  | { type: 'setKnownTeam'; seatId: string; team: KnownPlayer[] }
   | { type: 'virginExecution'; nominatorId: string; nomineeId: string }
   | { type: 'setVote'; nominationId: string; seatId: string; isRaised: boolean; clockIndex: number }
   | { type: 'closeVote'; nominationId: string }
@@ -703,6 +710,10 @@ export function reduce(state: GameState, action: Action): GameState {
       if (action.characterId) s.spyView[action.seatId] = action.characterId
       else delete s.spyView[action.seatId]
       break
+    case 'setKnownTeam':
+      if (s.phase === 'lobby' || !seat(action.seatId)) break
+      s.knownTeams = { ...s.knownTeams, [action.seatId]: action.team.filter((k) => k.seatId !== action.seatId && seat(k.seatId)) }
+      break
     case 'soberSpy':
       for (const x of s.seats.filter((y) => y.characterId === 'spy')) {
         const cleared = x.reminders.filter((r) => /poison|drunk/i.test(r.text))
@@ -826,6 +837,7 @@ export interface PlayerView {
   winner: Alignment | null
   prompts: Prompt[]
   grimoire: SpySeat[] | null
+  knownTeam: KnownPlayer[]
   endReveal: { summary: string[]; demonBluffs: string[]; infoGiven: Pick<LedgerEntry, 'id' | 'night' | 'seatId' | 'characterId' | 'text' | 'isTrue' | 'unreliable'>[] } | null
 }
 
@@ -899,6 +911,8 @@ export interface StView {
 
 export type View = PlayerView | StView
 
+const visibleTeam = (state: GameState, seatId: string) => (state.phase === 'night' ? state.knownTeams?.[seatId] ?? [] : [])
+
 export function playerView(state: GameState, seatId: string): PlayerView {
   const me = state.seats.find((x) => x.id === seatId)
   const isEnded = state.phase === 'ended'
@@ -926,6 +940,7 @@ export function playerView(state: GameState, seatId: string): PlayerView {
       .filter((p) => p.seatId === seatId && p.status !== 'cancelled' && (!isHidden || p.origin === 'player'))
       .map((p) => (p.origin === 'player' ? { ...p, characterId: '' } : p))
       .slice(-10),
+    knownTeam: visibleTeam(state, seatId),
     grimoire: canSeeGrimoire(state, me) ? spyGrimoire(state, me) : null,
     endReveal: isEnded
       ? {

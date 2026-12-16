@@ -1,6 +1,6 @@
 import { shuffle, sample } from 'lodash-es'
 import { BY_ID, FIRST_NIGHT_ORDER, OTHER_NIGHT_ORDER, TEAM_LABEL, isGoodTeam, type Character, type Team } from '../shared/characters'
-import { DISTRIBUTION, ONCE_PER_GAME_AT_NIGHT, defaultAlignment, fibbinStatus, hasEvilStartingInfo, isTraveller, misregisteringSeats, newId, teamOf, unreliableReason, type Alignment, type GameState, type Prompt, type PromptSpec, type Reminder, type Seat } from '../shared/game'
+import { DISTRIBUTION, ONCE_PER_GAME_AT_NIGHT, defaultAlignment, fibbinStatus, hasEvilStartingInfo, isTraveller, misregisteringSeats, newId, teamOf, unreliableReason, type Alignment, type GameState, type KnownPlayer, type Prompt, type PromptSpec, type Reminder, type Seat } from '../shared/game'
 
 interface SetupAssignment {
   seatId: string
@@ -172,6 +172,7 @@ export interface Draft {
   title: string
   body: string
   info?: InfoFields
+  team?: KnownPlayer[]
 }
 
 const INFO_KIND: Record<string, InfoKind> = {
@@ -376,6 +377,33 @@ export function infoCheck(state: GameState, characterId: string, actor: Seat | u
   return { blocker: null, note: reason || isTrue !== false ? null : falseInfoNote(state, actor) }
 }
 
+export function teamText(state: GameState, team: KnownPlayer[]): string {
+  const names = (role: KnownPlayer['role']) => team.filter((k) => k.role === role).map((k) => nameOf(state, k.seatId)).join(', ')
+  const [demons, minions, lunatics] = [names('demon'), names('minion'), names('lunatic')]
+  return [
+    demons && `Your Demon is ${demons}.`,
+    minions ? `Your ${demons ? 'fellow ' : ''}Minions: ${minions}.` : !demons && 'Your Minions: none.',
+    lunatics && `The Lunatic is ${lunatics}.`,
+  ].filter(Boolean).join('\n')
+}
+
+const asKnown = (seats: Seat[], role: KnownPlayer['role']): KnownPlayer[] => seats.map((s) => ({ seatId: s.id, role }))
+
+function minionInfo(state: GameState): Draft[] {
+  const demons = asKnown(state.seats.filter((s) => teamOf(s.characterId) === 'demon'), 'demon')
+  if (!demons.length) return []
+  const minions = minionsOf(state)
+  const draft = (seat: Seat, team: KnownPlayer[]): Draft => ({ to: [seat.id], title: 'Your evil team', body: teamText(state, team), team })
+  return [
+    ...minions.map((m) => draft(m, [...demons, ...asKnown(minions.filter((x) => x.id !== m.id), 'minion')])),
+    ...state.seats.filter((s) => isTraveller(s) && s.alignment === 'evil').map((s) => draft(s, demons)),
+  ]
+}
+
+function demonInfo(state: GameState, seat: Seat, team: KnownPlayer[]): Draft[] {
+  return [{ to: [seat.id], title: 'Your evil team', body: `${teamText(state, team)}\nNot in play (bluffs): ${state.bluffs.map(chName).join(', ')}.`, team }]
+}
+
 export function suggest(state: GameState, step: NightStep, seat: Seat | undefined, picks: string[], chars: string[] = []): Draft[] {
   const to = seat ? [seat.id] : []
   const one = (body: string, title = step.title): Draft[] => [{ to, title, body }]
@@ -391,23 +419,11 @@ export function suggest(state: GameState, step: NightStep, seat: Seat | undefine
 
   switch (step.characterId) {
     case 'minioninfo':
-      return minions.map((m) => ({
-        to: [m.id], title: 'Your evil team',
-        body: [`Your Demon is ${nameOf(state, demon?.id)}.`, minions.length > 1 ? `Your fellow Minions: ${minions.filter((x) => x.id !== m.id).map((x) => x.name).join(', ')}.` : ''].filter(Boolean).join('\n'),
-      }))
-    case 'demoninfo': {
-      if (!demon) return []
-      const lunatic = state.seats.find((s) => s.characterId === 'lunatic')
-      return [{
-        to: [demon.id], title: 'Your evil team',
-        body: [`Your Minions: ${minions.map((m) => m.name).join(', ') || 'none'}.`, `Not in play (bluffs): ${state.bluffs.map(chName).join(', ')}.`, lunatic ? `The Lunatic is ${lunatic.name}.` : ''].filter(Boolean).join('\n'),
-      }]
-    }
-    case 'lunatic': {
-      if (state.nightNumber > 1) return []
-      const fakes = shuffle(state.seats.filter((s) => s.id !== seat?.id)).slice(0, minions.length)
-      return one(`Your Minions: ${fakes.map((s) => s.name).join(', ')}.\nNot in play (bluffs): ${state.bluffs.map(chName).join(', ')}.`, 'Your evil team')
-    }
+      return minionInfo(state)
+    case 'demoninfo':
+      return demon ? demonInfo(state, demon, [...asKnown(minions, 'minion'), ...asKnown(state.seats.filter((s) => s.characterId === 'lunatic'), 'lunatic')]) : []
+    case 'lunatic':
+      return seat && state.nightNumber <= 1 ? demonInfo(state, seat, asKnown(shuffle(state.seats.filter((s) => s.id !== seat.id)).slice(0, minions.length), 'minion')) : []
     case 'newimp':
       return one(`You are evil.\n${BY_ID.imp.ability}\nYou do not kill tonight.`, 'You are now the Imp')
     case 'godfather': {

@@ -79,10 +79,10 @@ export function StatusDot({ status }: { status: Status }) {
 
 export const teamClass = (team: Team | undefined) => `team-${team ?? 'none'}`
 
-export function Token({ characterId, size = 'md', isDead, label }: { characterId: string | null; size?: 'sm' | 'md' | 'lg'; isDead?: boolean; label?: string }) {
+export function Token({ characterId, size = 'md', isDead, label, team }: { characterId: string | null; size?: 'sm' | 'md' | 'lg'; isDead?: boolean; label?: string; team?: Team }) {
   const ch = BY_ID[characterId ?? '']
   return (
-    <span className={`token token-${size} ${teamClass(ch?.team)} ${isDead ? 'is-dead' : ''}`} title={ch?.name}>
+    <span className={`token token-${size} ${teamClass(ch?.team ?? team)} ${isDead ? 'is-dead' : ''}`} title={ch?.name}>
       <span className={label === undefined ? 'token-icon' : 'token-initials'}>{label ?? ICONS[characterId ?? ''] ?? '?'}</span>
     </span>
   )
@@ -169,6 +169,7 @@ interface CircleSeat {
   hasGhostVote: boolean
   badge?: ReactNode
   role?: string
+  team?: Team
   isMe?: boolean
   isDim?: boolean
   deathNote?: string
@@ -188,13 +189,13 @@ export function TownCircle({ seats, onSelect, centre }: { seats: CircleSeat[]; o
         return (
           <button key={seat.id} className={`seat ${seat.isMe ? 'is-me' : ''} ${seat.isDim ? 'is-dim' : ''} ${seat.isDead ? 'is-dead' : ''}`} style={style} onClick={() => onSelect?.(seat.id)} type="button">
             <span className="token-wrap">
-              <Token characterId={seat.characterId} isDead={seat.isDead} label={seat.characterId ? undefined : ''} />
+              <Token characterId={seat.characterId} isDead={seat.isDead} label={seat.characterId ? undefined : ''} team={seat.team} />
               {seat.isDead && <span className="shroud" title={seat.deathNote ?? 'Dead'}>{seat.isExecuted ? '⚖' : '☠'}</span>}
             </span>
             {seat.isDead && <span className={`ghost-vote ${seat.hasGhostVote ? '' : 'is-spent'}`}>{seat.hasGhostVote ? 'ghost vote' : 'no vote'}</span>}
             {seat.badge}
             <span className="seat-name">{seat.name}{seat.isMe && <span className="you"> · You</span>}</span>
-            {seat.role && <span className={`seat-role ${teamClass(seat.characterId ? BY_ID[seat.characterId]?.team : undefined)}`}>{seat.role}</span>}
+            {seat.role && <span className={`seat-role ${teamClass(BY_ID[seat.characterId ?? '']?.team ?? seat.team)}`}>{seat.role}</span>}
           </button>
         )
       })}

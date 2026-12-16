@@ -17,6 +17,7 @@ type Seat = import('../src/shared/game').Seat
 type Action = import('../src/shared/game').Action
 type PlayerAction = import('../src/shared/game').PlayerAction
 type PromptResponse = import('../src/shared/game').PromptResponse
+type Draft = import('../src/app/rules').Draft
 type InfoFields = import('../src/app/rules').InfoFields
 
 const { newGame, reduce, reducePlayer, playerView, nominationRules, onTheBlock, voteThreshold, exileThreshold, teamOf, unreliableReason, DISTRIBUTION } = game
@@ -38,7 +39,7 @@ const fail = (key: string, message: string) => {
 }
 
 let state: GameState
-const stats = { nights: 0, days: 0, prompts: 0, infoChecked: 0, falseForUnreliable: 0, nominations: 0, executions: 0, deaths: 0, autoResolved: 0, requests: 0, over: 0, suggestedOver: 0, travellers: 0, exiles: 0, exiled: 0, starPasses: 0, spyViews: 0, spyLies: 0, fibbinChecks: 0, ruleBreakingNominations: 0, lateExecutions: 0, playAgains: 0 }
+const stats = { nights: 0, days: 0, prompts: 0, infoChecked: 0, falseForUnreliable: 0, nominations: 0, executions: 0, deaths: 0, autoResolved: 0, requests: 0, over: 0, suggestedOver: 0, travellers: 0, exiles: 0, exiled: 0, starPasses: 0, spyViews: 0, spyLies: 0, fibbinChecks: 0, ruleBreakingNominations: 0, lateExecutions: 0, playAgains: 0, teamsShown: 0 }
 const act = (action: Action) => {
   try {
     state = reduce(state, action)
@@ -99,6 +100,8 @@ function checkState(context: string) {
     }
     for (const m of view.messages) if (m.to !== 'all' && m.to !== me.id) fail('leak-message', `${context}: someone else's message reached a player`)
     for (const p of view.prompts) if (p.seatId !== me.id) fail('leak-prompt', `${context}: someone else's prompt reached a player`)
+    if (state.phase !== 'night' && view.knownTeam.length) fail('team-hidden', `${context}: the evil team is on a phone outside the night`)
+    if (state.phase === 'night' && JSON.stringify(view.knownTeam) !== JSON.stringify(state.knownTeams?.[me.id] ?? [])) fail('team-view', `${context}: a phone shows a different team from the one given`)
     if (state.phase === 'day') {
       if (view.me.characterId || view.me.alignment) fail('day-identity', `${context}: character or alignment shown by day`)
       if (view.messages.some((m) => m.to !== 'all')) fail('day-private', `${context}: private message shown by day`)
@@ -119,6 +122,22 @@ function checkState(context: string) {
     for (const s of state.seats) if (teamOf(s.characterId) === 'traveller' && view.seats.find((x) => x.id === s.id)?.travellerId !== s.characterId) fail('traveller-hidden', `${context}: a Traveller's character is not public`)
     if (view.endReveal && (!view.endReveal.summary.length || view.endReveal.summary.some((l) => /undefined|NaN|someone/.test(l)))) fail('end-summary', `${context}: bad game summary: ${view.endReveal.summary.join(' | ')}`)
   }
+}
+
+function checkTeam(stepId: string, recipient: Seat, draft: Draft) {
+  stats.teamsShown++
+  const team = draft.team ?? []
+  const idsOf = (role: string) => team.filter((k) => k.role === role).map((k) => k.seatId).sort().join()
+  const real = (name: string) => state.seats.filter((s) => s.id !== recipient.id && teamOf(s.characterId) === name).map((s) => s.id).sort().join()
+  if (team.some((k) => !draft.body.includes(seat(k.seatId)!.name))) fail('team-text', `team: the message and the marked players differ: "${draft.body}"`)
+  if (stepId === 'lunatic') {
+    if (team.length !== state.seats.filter((s) => teamOf(s.characterId) === 'minion').length) fail('team-lunatic', 'team: the Lunatic is shown the wrong number of Minions')
+    return
+  }
+  if (recipient.alignment !== 'evil') fail('team-good', `team: a good ${recipient.characterId} is shown the evil team`)
+  const isTraveller = teamOf(recipient.characterId) === 'traveller'
+  if (idsOf('demon') !== real('demon')) fail('team-demon', `team: the ${recipient.characterId} is shown the wrong Demon`)
+  if (idsOf('minion') !== (isTraveller ? '' : real('minion'))) fail('team-minions', `team: the ${recipient.characterId} is shown the wrong Minions`)
 }
 
 function checkFibbin(characterId: string, actorId: string, info: InfoFields) {
@@ -276,6 +295,10 @@ function runNight() {
         if (/undefined|NaN/.test(d.body)) fail(`bad-text:${step.characterId}`, `draft: broken text "${d.body}"`)
         if (d.to.length) {
           act({ type: 'sendMessage', to: d.to, title: d.title, body: d.body })
+          if (d.team) {
+            checkTeam(step.characterId, seat(d.to[0])!, d)
+            act({ type: 'setKnownTeam', seatId: d.to[0], team: d.team })
+          }
           for (const to of d.to) {
             const reason = unreliableReason(state, seat(to)!)
             if (reason) stats.falseForUnreliable++

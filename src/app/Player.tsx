@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BY_ID } from '../shared/characters'
+import { BY_ID, type Team } from '../shared/characters'
 import { votingOrder, type PlayerView, type Prompt, type PromptResponse, type PublicSeat } from '../shared/game'
 import { GLOSSARY, Marks, ScriptSheet, StatusDot, Tabs, Token, TownCircle, WinReveal, clearPlayerToken, reminderIcon, readPlayerToken, savePlayerToken, teamClass, useGame } from './ui'
 
@@ -34,6 +34,15 @@ function JoinForm({ code, onJoined }: { code: string; onJoined: (token: string) 
       </div>
     </main>
   )
+}
+
+const KNOWN_MARK = {
+  demon: { role: 'Demon', team: 'demon' }, minion: { role: 'Minion', team: 'minion' }, lunatic: { role: 'Lunatic', team: 'outsider' },
+} satisfies Record<PlayerView['knownTeam'][number]['role'], { role: string; team: Team }>
+
+const knownMark = (view: PlayerView, seatId: string) => {
+  const known = view.knownTeam?.find((k) => k.seatId === seatId)
+  return known ? KNOWN_MARK[known.role] : {}
 }
 
 type FormSpec = Pick<Prompt, 'title' | 'ability' | 'choosePlayers' | 'chooseCharacters' | 'characterIds' | 'canChooseSelf' | 'isOptional' | 'textLabel'>
@@ -115,6 +124,7 @@ export function Player({ code }: { code: string }) {
     id: s.id, name: s.name, isDead: s.isDead, hasGhostVote: s.hasGhostVote,
     characterId: s.revealedCharacterId ?? s.travellerId ?? (s.id === view?.seatId ? view.me.characterId : null),
     isMe: s.id === view?.seatId,
+    ...(view ? knownMark(view, s.id) : {}),
   })), [view])
 
   if (!token) return <JoinForm code={code} onJoined={setToken} />
@@ -251,6 +261,7 @@ export function Player({ code }: { code: string }) {
           <>
             {view.grimoire && <SpyGrimoire view={view} />}
             {!view.grimoire && <TownCircle seats={circle} centre={<div className="centre-stats"><strong>{view.seats.filter((s) => !s.isDead).length}</strong><span>alive</span><small>{Math.ceil(view.seats.filter((s) => !s.isDead).length / 2)} votes to execute</small></div>} />}
+            {!view.grimoire && !!view.knownTeam?.length && <p className="muted small">The marked players are the ones the Storyteller told you about. Only you can see this, and it's hidden by day.</p>}
             {activeNomination && (
               <div className="card">
                 <div className="eyebrow">Vote in progress</div>

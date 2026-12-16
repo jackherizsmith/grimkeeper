@@ -3,9 +3,9 @@ import { findLast, findLastIndex, isEqual, uniqBy } from 'lodash-es'
 import { BY_ID, CHARACTERS, SCRIPTS, TEAM_LABEL, type Team } from '../shared/characters'
 import {
   DISTRIBUTION, aliveCount, defaultAlignment, exileThreshold, gameSummary, hasEvilStartingInfo, isTraveller, nominationRules, onTheBlock, teamOf, voteThreshold, voteTotal, votingOrder,
-  type Action, type Alignment, type GameState, type Prompt, type Seat, type StView,
+  type Action, type Alignment, type GameState, type KnownPlayer, type Prompt, type Seat, type StView,
 } from '../shared/game'
-import { checkInfo, choiceHint, gameOverCheck, infoCheck, describeResponse, generateSetup, infoShape, nightSteps, promptSpecFor, renderInfo, suggest, unreliableReason, type Draft, type InfoFields, type NightStep } from './rules'
+import { checkInfo, choiceHint, gameOverCheck, infoCheck, describeResponse, generateSetup, infoShape, nightSteps, promptSpecFor, renderInfo, suggest, teamText, unreliableReason, type Draft, type InfoFields, type NightStep } from './rules'
 import { Marks, Qr, ScriptSheet, Sheet, StatusDot, Tabs, Token, TownCircle, WinReveal, reminderIcon, stTokenKey, teamClass, useGame, type Mark } from './ui'
 
 type Tab = 'setup' | 'grimoire' | 'night' | 'day' | 'log'
@@ -642,6 +642,8 @@ function SeatSheet({ state, seat, isConnected, send, onClose, onHandOut }: { sta
       </div>
       </details>
 
+      <KnownTeamSection state={state} seat={seat} send={send} />
+
       <LedgerList state={state} seatId={seat.id} title={`${seat.name}'s history`} send={send} isCollapsed />
 
       <details className="sheet-section">
@@ -860,6 +862,7 @@ function StepCard({ state, step, send, onShow, onSelect }: { state: GameState; s
           onSend={(d, isTrue, isOnPhone) => {
             if (isOnPhone) send({ type: 'sendMessage', to: d.to, title: d.title, body: d.body })
             const recipient = state.seats.find((x) => x.id === d.to[0])
+            if (d.team) send({ type: 'setKnownTeam', seatId: d.to[0], team: d.team })
             if (recipient) send({ type: 'record', entry: { seatId: recipient.id, characterId: step.characterId, kind: 'info', text: isOnPhone ? d.body : `${d.body}\n(shown on the Storyteller's screen)`, choice: recipient.id === actor?.id ? choiceText : '', isTrue, unreliable: unreliableReason(state, recipient) } })
             if (prompt?.status === 'answered') send({ type: 'resolvePrompt', promptId: prompt.id })
             setSentIndexes([...sentIndexes, i])
@@ -956,6 +959,41 @@ function RequestCard({ state, prompt, send, onShow }: { state: GameState; prompt
   )
 }
 
+const KNOWN_ROLES: KnownPlayer['role'][] = ['minion', 'demon', 'lunatic']
+const KNOWN_LABEL: Record<KnownPlayer['role'], string> = { minion: 'Minion', demon: 'Demon', lunatic: 'Lunatic' }
+
+function TeamPicker({ state, seatId, team, onChange }: { state: GameState; seatId: string; team: KnownPlayer[]; onChange: (team: KnownPlayer[]) => void }) {
+  const roles = KNOWN_ROLES.filter((r) => r !== 'lunatic' || state.scriptCharacterIds.includes('lunatic'))
+  const roleOf = (id: string) => team.find((k) => k.seatId === id)?.role
+  const cycle = (id: string) => {
+    const current = roleOf(id)
+    const next = roles[current ? roles.indexOf(current) + 1 : 0]
+    const others = team.filter((k) => k.seatId !== id)
+    onChange(next ? [...others, { seatId: id, role: next }] : others)
+  }
+  return (
+    <div className="chips">
+      {state.seats.filter((s) => s.id !== seatId).map((s) => {
+        const role = roleOf(s.id)
+        return <button key={s.id} type="button" className={`chip ${role ? 'is-on' : ''}`} onClick={() => cycle(s.id)}>{s.name}{role && `: ${KNOWN_LABEL[role]}`}</button>
+      })}
+    </div>
+  )
+}
+
+function KnownTeamSection({ state, seat, send }: { state: GameState; seat: Seat; send: Send }) {
+  if (state.phase !== 'night' && state.phase !== 'day') return null
+  return (
+    <details className="sheet-section">
+      <summary>Evil players they know</summary>
+      <div className="stack">
+        <p className="muted small">Marked on {seat.name}'s Town tab at night. Filled in when you give them their evil team. Tap a player to change it: this doesn't send a message.</p>
+        <TeamPicker state={state} seatId={seat.id} team={state.knownTeams?.[seat.id] ?? []} onChange={(team) => send({ type: 'setKnownTeam', seatId: seat.id, team })} />
+      </div>
+    </details>
+  )
+}
+
 function DraftCard({ state, step, draft, choice, isSent, onChange, onReroll, onSend, onShow }: {
   state: GameState; step: NightStep; draft: Draft; choice: string; isSent: boolean
   onChange: (d: Draft) => void; onReroll: () => void; onSend: (d: Draft, isTrue: boolean | null, isOnPhone: boolean) => void; onShow: (d: Draft) => void
@@ -985,6 +1023,12 @@ function DraftCard({ state, step, draft, choice, isSent, onChange, onReroll, onS
         )}
       </div>
       {draft.info && <InfoEditor state={state} characterId={step.characterId} actorId={recipient?.id} info={draft.info} onChange={updateInfo} />}
+      {draft.team && recipient && (
+        <>
+          <span className="tiny muted">Marked on their Town tab at night. Tap a player to change it.</span>
+          <TeamPicker state={state} seatId={recipient.id} team={draft.team} onChange={(team) => onChange({ ...draft, team, body: draft.body.replace(teamText(state, draft.team ?? []), () => teamText(state, team)) })} />
+        </>
+      )}
       <label className="field">
         <span className="tiny muted">Heading on their phone</span>
         <input value={draft.title} onChange={(e) => onChange({ ...draft, title: e.target.value })} />
